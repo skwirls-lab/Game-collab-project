@@ -1,4 +1,8 @@
+import { randomInt } from 'node:crypto';
+import { initPhysics, testArena } from '@game/shared';
+import type { WebSocket } from 'ws';
 import { createApp } from './app';
+import { RoomManager } from './room/manager';
 
 const port = Number(process.env.PORT ?? 8080);
 const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '')
@@ -6,17 +10,45 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '')
   .map((s) => s.trim())
   .filter(Boolean);
 
-const app = createApp({
-  allowedOrigins,
-  onConnection: (socket) => {
-    socket.on('message', (data) => socket.send(data, { binary: true }));
-  },
-});
+const main = async (): Promise<void> => {
+  await initPhysics();
+  const manager = new RoomManager({
+    map: testArena,
+    now: () => performance.now(),
+    random: () => randomInt(0, 2 ** 31) / 2 ** 31,
+  });
 
-app.listen(port).then((p) => console.log(`[server] listening on :${p}`));
+  const app = createApp({
+    allowedOrigins,
+    onConnection: (socket: WebSocket) => {
+      const handlers = manager.connect({
+        send: (data) => {
+          if (socket.readyState === socket.OPEN) socket.send(data, { binary: true });
+        },
+        close: (reason) => socket.close(1000, reason?.slice(0, 100)),
+      });
+      socket.on('message', (data) => {
+        if (data instanceof ArrayBuffer) handlers.onMessage(new Uint8Array(data));
+        else if (Buffer.isBuffer(data)) handlers.onMessage(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+      });
+      socket.on('close', handlers.onClose);
+      socket.on('error', () => socket.terminate());
+    },
+  });
 
-const shutdown = (): void => {
-  app.close().then(() => process.exit(0));
+  manager.start();
+  const p = await app.listen(port);
+  console.log(`[server] listening on :${p}`);
+
+  const shutdown = (): void => {
+    manager.stop();
+    app.close().then(() => process.exit(0));
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 };
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

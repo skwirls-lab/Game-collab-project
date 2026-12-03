@@ -1,5 +1,5 @@
 # Build progress
-Current phase: 0   Last gate passed: none   Updated: 2026-12-03
+Current phase: 1   Last gate passed: none   Updated: 2026-12-03
 
 ## Inputs
 Project ID: present (test-hero-shooter)   Deploy identity: present (keyless, probe verified)   Region: us-east1
@@ -9,20 +9,20 @@ Docker: available locally
 ## Tasks
 - [x] 0.1 Monorepo scaffold — workspaces, strict TS per package, ESLint boundaries verified with a scratch violation
 - [x] 0.2 `shared` — vec, Prng, quantisation, ByteWriter/Reader; 15 tests
-- [x] 0.3 `server` — http /healthz + /ws with origin check; Vite + three.js client with status pill
+- [x] 0.3 `server` — http /health + /ws with origin check; Vite + three.js client with status pill
 - [x] 0.4 Playwright set up with WebGL rendering — Playwright with swiftshader; smoke test green
 - [x] 0.5 CI workflow — ci.yml on push and PR
 - [x] 0.6 Server Dockerfile — Dockerfile at repo root (needs shared in context); Docker daemon unavailable locally, proven by deploy workflow
 - [x] 0.7 Deploy workflow — deploy.yml keyless; builds image in Actions and pushes to Artifact Registry
 - [x] 0.8 `CLAUDE — CLAUDE.md and first ARCHITECTURE.md
-- [ ] 1.1 Collision world from map data using Rapier
-- [ ] 1.2 Determinism harness
-- [ ] 1.3 Protocol and binary codec for `hello`, `welcome`, `input`, `snapshot`, `ping`, `pong`
-- [ ] 1.4 `Room` with manual `step
-- [ ] 1.5 `client/core`
-- [ ] 1.6 `headless`
-- [ ] 1.7 Lag simulator in the client connection
-- [ ] 1.8 Browser client renders the test arena, a capsule for each remote player and a first-person
+- [x] 1.1 Collision world from map data using Rapier — Rapier static world + kinematic controller; 15 movement tests incl. purity under interleaving
+- [x] 1.2 Determinism harness — hash identical in Node and Chromium after replacing Math.sin/cos/atan2 with deterministic versions
+- [x] 1.3 Protocol and binary codec for `hello`, `welcome`, `input`, `snapshot`, `ping`, `pong` — binary codec, round-trip and 20k-case fuzz tests
+- [x] 1.4 `Room` with manual `step — Room with manual step, tick-tagged inputs, redundancy recovery; RoomManager with codes
+- [x] 1.5 `client/core` — NetClient: clock sync, adaptive lead, prediction, reconciliation, interpolation
+- [x] 1.6 `headless` — virtual-time Harness with datagram and ordered link models; 13 netcode tests
+- [x] 1.7 Lag simulator in the client connection — LagQueue in Connection, F3 overlay with lag controls, URL params
+- [x] 1.8 Browser client renders the test arena, a capsule for each remote player and a first-person — two-page browser test passes; capsule remotes, first-person camera
 - [ ] 1.9 First deployment, plus a remote smoke script
 - [ ] 2.1 Health, damage pipeline, death, respawn timer, spawn points
 - [ ] 2.2 Hitbox history and rewind

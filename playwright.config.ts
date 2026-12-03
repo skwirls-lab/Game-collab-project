@@ -30,7 +30,7 @@ export default defineConfig({
   webServer: [
     {
       command: 'npm run start -w @game/server',
-      url: `http://localhost:${SERVER_PORT}/healthz`,
+      url: `http://localhost:${SERVER_PORT}/health`,
       reuseExistingServer: !process.env.CI,
       env: { PORT: String(SERVER_PORT) },
     },

@@ -502,7 +502,7 @@ Legend: **∥** may be delegated in parallel. *deploy* needs deploy inputs. **Ha
 |---|---|---|
 | 0.1 | Monorepo scaffold: workspaces, strict TypeScript with project references, ESLint with the import boundaries of 5.1, Prettier, Vitest, root scripts of 5.2 | `npm run check` passes on an empty skeleton; a deliberate boundary violation in a scratch file fails lint, then is removed |
 | 0.2 | `shared`: maths, seeded PRNG, quantisation helpers, constants | Unit tests including PRNG repeatability and quantise round-trips |
-| 0.3 | `server`: HTTP server with `/healthz`, WebSocket endpoint, listens on `PORT`; `client`: Vite app with a three.js canvas showing a lit test scene and a connection status | Client connects to the local server and shows "connected"; unit test for server bootstrap |
+| 0.3 | `server`: HTTP server with `/health`, WebSocket endpoint, listens on `PORT`; `client`: Vite app with a three.js canvas showing a lit test scene and a connection status | Client connects to the local server and shows "connected"; unit test for server bootstrap |
 | 0.4 | Playwright set up with WebGL rendering (8.5); first smoke test | `npm run test:e2e` passes: page loads, canvas renders non-blank pixels, no console errors |
 | 0.5 | CI workflow: on every push and pull request; caches npm; runs `verify`; uploads screenshots as artifacts | CI green on GitHub for the pushed commit |
 | 0.6 | Server Dockerfile (multi-stage, production dependencies only, non-root user) and `firebase.json` for hosting the client build | `docker build` succeeds if Docker is available; otherwise the bundle starts with `node` and the Dockerfile is linted by inspection and proven in task 1.9 |

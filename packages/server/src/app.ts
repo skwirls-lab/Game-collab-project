@@ -33,7 +33,7 @@ export const createApp = (options: AppOptions = {}): App => {
   const http = createServer((req, res) => {
     const origin = req.headers.origin;
     if (origin && isOriginAllowed(origin, allowed)) res.setHeader('Access-Control-Allow-Origin', origin);
-    if (req.url === '/healthz' || req.url === '/') {
+    if (req.url === '/health' || req.url === '/') {
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify({ ok: true }));
       return;

@@ -1,0 +1,13 @@
+import { describe, expect, it } from 'vitest';
+import { parseParams } from './params';
+
+describe('parseParams', () => {
+  it('reads and sanitises options', () => {
+    const p = parseParams('?room=ab1cd&name=Pip&lag=100&jitter=20&loss=2&debug=1&autoplay=1&quality=low&team=b');
+    expect(p).toMatchObject({ room: 'ABCD', name: 'Pip', lag: 100, jitter: 20, loss: 2, debug: true, autoplay: true, quality: 'low', team: 1 });
+  });
+  it('has safe defaults', () => {
+    const p = parseParams('?lag=abc&loss=-5&quality=ultra');
+    expect(p).toMatchObject({ room: '', lag: 0, loss: 0, quality: 'medium', debug: false, team: null });
+  });
+});

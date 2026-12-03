@@ -77,14 +77,14 @@ jobs:
       - name: Check the server is publicly reachable
         if: steps.cfg.outputs.ready == 'true'
         run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' "$SERVER_URL/healthz")
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$SERVER_URL/health")
           if [ "$code" = "403" ]; then
             echo "::warning::Server answered 403; an organisation policy may block public access. Trying the invoker-check setting."
             gcloud run services update "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --no-invoker-iam-check --quiet
             sleep 10
-            code=$(curl -s -o /dev/null -w '%{http_code}' "$SERVER_URL/healthz")
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$SERVER_URL/health")
           fi
-          echo "healthz -> $code"
+          echo "health -> $code"
           test "$code" = "200"
 
       - name: Build the client against the deployed server
@@ -105,5 +105,5 @@ jobs:
           if [ -f packages/headless/src/remoteSmoke.ts ]; then
             npx tsx packages/headless/src/remoteSmoke.ts "https://$PROJECT_ID.web.app" "$SERVER_URL"
           else
-            curl -sf "https://$PROJECT_ID.web.app" >/dev/null && curl -sf "$SERVER_URL/healthz"
+            curl -sf "https://$PROJECT_ID.web.app" >/dev/null && curl -sf "$SERVER_URL/health"
           fi

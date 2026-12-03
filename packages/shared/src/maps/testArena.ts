@@ -1,3 +1,4 @@
+import { datan2 } from '../math/trig';
 import type { BoxDef, MapDef } from './types';
 
 const boxes: BoxDef[] = [
@@ -14,7 +15,7 @@ const boxes: BoxDef[] = [
   { c: [-6, 0.4, 6], s: [2, 0.8, 2], tag: 'crate' },
   // A 2 m high platform reached by a ramp rising along +X (about 22 degrees).
   { c: [0, 1, -12], s: [6, 2, 6], tag: 'platform' },
-  { c: [-5.5, 0.905, -12], s: [5.4, 0.2, 4], rotZ: Math.atan2(2, 5), tag: 'trim' },
+  { c: [-5.5, 0.905, -12], s: [5.4, 0.2, 4], rotZ: datan2(2, 5), tag: 'trim' },
   // A wall too steep to climb (60 degrees).
   { c: [14, 1.5, -12], s: [6, 0.2, 4], rotZ: Math.PI / 3, tag: 'metal' },
   // A thin wall for tunnelling tests.

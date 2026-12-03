@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { BoxDef, MapDef } from '../maps/types';
+import { dcos, dsin } from '../math/trig';
 import type { Vec3 } from '../math/vec';
 import { TUNING } from './tuning';
 
@@ -38,9 +39,9 @@ const groups = (membership: number, filter: number): number => ((membership << 1
 
 const quatFromEuler = (x: number, y: number, z: number): { x: number; y: number; z: number; w: number } => {
   // Rotation order: Y, then X, then Z (applied to the box in its local frame).
-  const cx = Math.cos(x / 2), sx = Math.sin(x / 2);
-  const cy = Math.cos(y / 2), sy = Math.sin(y / 2);
-  const cz = Math.cos(z / 2), sz = Math.sin(z / 2);
+  const cx = dcos(x / 2), sx = dsin(x / 2);
+  const cy = dcos(y / 2), sy = dsin(y / 2);
+  const cz = dcos(z / 2), sz = dsin(z / 2);
   return {
     x: sx * cy * cz + cx * sy * sz,
     y: cx * sy * cz - sx * cy * sz,

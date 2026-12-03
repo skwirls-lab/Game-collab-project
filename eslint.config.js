@@ -32,12 +32,18 @@ export default tseslint.config(
         'error',
         { object: 'Math', property: 'random', message: 'Use the seeded PRNG passed in; shared must be deterministic.' },
         { object: 'Date', property: 'now', message: 'Time is passed in; shared must be deterministic.' },
+        ...['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'exp', 'log', 'log2', 'log10', 'pow', 'hypot', 'sinh', 'cosh', 'tanh', 'cbrt', 'expm1', 'log1p'].map((property) => ({
+          object: 'Math',
+          property,
+          message: 'Engines disagree on the last bit of this function. Use the deterministic versions in math/trig.ts (or sqrt and arithmetic).',
+        })),
       ],
+      'no-restricted-syntax': ['error', { selector: "BinaryExpression[operator='**']", message: 'Use multiplication; ** is not guaranteed identical across engines.' }],
     },
   },
   {
     files: ['packages/shared/src/**/*.test.ts'],
-    rules: { 'no-restricted-globals': 'off' },
+    rules: { 'no-restricted-globals': 'off', 'no-restricted-properties': 'off', 'no-restricted-syntax': 'off' },
   },
   {
     files: ['packages/server/src/**/*.ts'],

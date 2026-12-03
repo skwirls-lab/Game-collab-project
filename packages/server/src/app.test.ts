@@ -12,7 +12,7 @@ describe('server bootstrap', () => {
   it('answers the health check', async () => {
     app = createApp();
     const port = await app.listen(0);
-    const res = await fetch(`http://127.0.0.1:${port}/healthz`);
+    const res = await fetch(`http://127.0.0.1:${port}/health`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true });
     expect((await fetch(`http://127.0.0.1:${port}/nope`)).status).toBe(404);

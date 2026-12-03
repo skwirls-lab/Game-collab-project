@@ -1,15 +1,14 @@
 import { expect, test } from '@playwright/test';
+import { watchErrors } from './helpers';
 
-test('page loads, renders and connects', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  page.on('pageerror', (e) => errors.push(String(e)));
-
-  await page.goto('/');
+test('page loads, renders and joins a room', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/?autoplay=1');
   await page.waitForFunction(() => (window as any).__game?.frames > 5);
-  await expect(page.getByTestId('net-status')).toHaveText('connected');
+  await page.waitForFunction(() => (window as any).__game.state === 'joined' && (window as any).__game.pos !== null);
+  await expect(page.getByTestId('net-status')).toHaveText(/^room [A-Z]{4}$/);
 
-  // The canvas must contain more than one colour, i.e. the scene really rendered.
+  // The canvas must contain a real picture, not a flat colour.
   const png = await page.locator('#game').screenshot();
   expect(png.byteLength).toBeGreaterThan(5000);
   expect(errors).toEqual([]);

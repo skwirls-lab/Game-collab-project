@@ -1,0 +1,351 @@
+import { INPUT_REDUNDANCY, MAX_PLAYERS, PROTOCOL_VERSION } from '../constants';
+import { ByteReader, ByteWriter, DecodeError } from '../math/bytes';
+import { dequantAngle, dequantPos, dequantVel, quantAngle, quantPos, quantVel } from '../math/quant';
+import { STATUS_TYPES, type InputCmd, type PlayerState, type StatusInst } from '../sim/types';
+
+// ---------------------------------------------------------------------------------------------
+// Message types. The first byte of every message is its type.
+// ---------------------------------------------------------------------------------------------
+export const Msg = {
+  Hello: 1,
+  Welcome: 2,
+  Input: 3,
+  Snapshot: 4,
+  Ping: 5,
+  Pong: 6,
+  Reject: 7,
+} as const;
+
+export interface HelloMsg {
+  type: typeof Msg.Hello;
+  version: number;
+  name: string;
+  /** Room code to join; empty to create a new room. */
+  room: string;
+  /** Reconnect token from an earlier Welcome, or 0. */
+  token: number;
+}
+export interface WelcomeMsg {
+  type: typeof Msg.Welcome;
+  playerId: number;
+  /** The server tick at the moment of joining. */
+  tick: number;
+  room: string;
+  token: number;
+  mapId: string;
+}
+export interface InputMsg {
+  type: typeof Msg.Input;
+  /** Newest first; consecutive ticks counting down. */
+  inputs: InputCmd[];
+  /** Highest event id the client has processed. */
+  ackEvent: number;
+}
+export interface PingMsg {
+  type: typeof Msg.Ping;
+  clientTime: number;
+}
+export interface PongMsg {
+  type: typeof Msg.Pong;
+  clientTime: number;
+  /** Fractional server tick when the pong was sent. */
+  serverTick: number;
+}
+export interface RejectMsg {
+  type: typeof Msg.Reject;
+  reason: string;
+}
+
+/** What every client is told about every player (quantised). */
+export interface PlayerView {
+  id: number;
+  team: number;
+  hero: number;
+  alive: boolean;
+  grounded: boolean;
+  pos: { x: number; y: number; z: number };
+  vel: { x: number; y: number; z: number };
+  yaw: number;
+  pitch: number;
+  health: number;
+  bonusHealth: number;
+  /** 0..100 */
+  ultPct: number;
+  ultActive: boolean;
+  /** Bit i set when status STATUS_TYPES[i] is active. */
+  statusMask: number;
+  reloading: boolean;
+  dashing: boolean;
+  leaping: boolean;
+  /** Ability being wound up: -1 none, 0..2 slot. */
+  castSlot: number;
+  /** Low byte of the shot counter, so observers can show each shot. */
+  shotSeq: number;
+  /** 0..255 fraction of a charged shot. */
+  charge: number;
+}
+
+export interface SnapshotMsg {
+  type: typeof Msg.Snapshot;
+  tick: number;
+  /** How many ticks early the receiving client's inputs have been arriving (minimum since the last snapshot). */
+  inputMargin: number;
+  /** Full-precision state of the receiving player, for prediction. Null when spectating. */
+  self: PlayerState | null;
+  players: PlayerView[];
+}
+
+export type ClientMsg = HelloMsg | InputMsg | PingMsg;
+export type ServerMsg = WelcomeMsg | SnapshotMsg | PongMsg | RejectMsg;
+
+// ---------------------------------------------------------------------------------------------
+// Input quantisation. The client must simulate with exactly the values the server will decode.
+// ---------------------------------------------------------------------------------------------
+const PITCH_LIMIT = Math.PI / 2 - 0.01;
+const quantMove = (v: number): number => Math.max(-127, Math.min(127, Math.round(v * 127)));
+const quantPitch = (p: number): number => Math.round((Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, p)) / (Math.PI / 2)) * 32767);
+const dequantPitch = (q: number): number => (q / 32767) * (Math.PI / 2);
+/** View time is sent as how far behind the input tick it is, in 1/256 ticks. */
+const quantViewLag = (tick: number, viewTick: number): number => Math.max(0, Math.min(65535, Math.round((tick - viewTick) * 256)));
+
+/** Round an input to what survives the wire, so client prediction matches the server bit for bit. */
+export const quantizeInput = (c: InputCmd): InputCmd => ({
+  tick: c.tick >>> 0,
+  moveX: quantMove(c.moveX) / 127,
+  moveZ: quantMove(c.moveZ) / 127,
+  yaw: dequantAngle(quantAngle(c.yaw)),
+  pitch: dequantPitch(quantPitch(c.pitch)),
+  buttons: c.buttons & 0xff,
+  viewTick: c.tick - quantViewLag(c.tick, c.viewTick) / 256,
+});
+
+// ---------------------------------------------------------------------------------------------
+// Encoding
+// ---------------------------------------------------------------------------------------------
+const w = new ByteWriter(1024);
+
+export const encodeHello = (m: Omit<HelloMsg, 'type' | 'version'>): Uint8Array =>
+  w.reset().u8(Msg.Hello).u8(PROTOCOL_VERSION).str(m.name).str(m.room).u32(m.token).finish();
+
+export const encodeWelcome = (m: Omit<WelcomeMsg, 'type'>): Uint8Array =>
+  w.reset().u8(Msg.Welcome).u8(m.playerId).u32(m.tick).str(m.room).u32(m.token).str(m.mapId).finish();
+
+export const encodeReject = (reason: string): Uint8Array => w.reset().u8(Msg.Reject).str(reason).finish();
+
+export const encodePing = (clientTime: number): Uint8Array => w.reset().u8(Msg.Ping).f64(clientTime).finish();
+
+export const encodePong = (clientTime: number, serverTick: number): Uint8Array =>
+  w.reset().u8(Msg.Pong).f64(clientTime).f64(serverTick).finish();
+
+/** `inputs` newest first, on consecutive descending ticks. */
+export const encodeInput = (inputs: InputCmd[], ackEvent: number): Uint8Array => {
+  const n = Math.min(inputs.length, INPUT_REDUNDANCY + 1);
+  w.reset().u8(Msg.Input).u32(ackEvent).u8(n).u32(inputs[0]!.tick);
+  for (let i = 0; i < n; i++) {
+    const c = inputs[i]!;
+    w.i8(quantMove(c.moveX)).i8(quantMove(c.moveZ)).u16(quantAngle(c.yaw)).i16(quantPitch(c.pitch)).u8(c.buttons).u16(quantViewLag(c.tick, c.viewTick));
+  }
+  return w.finish();
+};
+
+const writeSelf = (p: PlayerState): void => {
+  w.u8(p.id).u8(p.team).u8(p.hero);
+  w.u8((p.alive ? 1 : 0) | (p.grounded ? 2 : 0) | (p.leaping ? 4 : 0));
+  w.f32(p.pos.x).f32(p.pos.y).f32(p.pos.z).f32(p.vel.x).f32(p.vel.y).f32(p.vel.z);
+  w.u16(quantAngle(p.yaw)).i16(quantPitch(p.pitch));
+  w.u8(p.dashTicks).f32(p.dashVx).f32(p.dashVz).i8(p.leapSlot);
+  w.f32(p.health).f32(p.bonusHealth).u16(p.bonusTicks).u16(p.respawnTicks);
+  w.f32(p.ammo).u16(p.reloadTicks).u16(p.fireTicks).u16(p.chargeTicks).u32(p.shotSeq);
+  w.u16(p.cd[0]).u16(p.cd[1]).f32(p.ult).u16(p.ultActiveTicks).i8(p.castSlot).u16(p.castTicks);
+  w.u8(p.prevButtons);
+  w.u8(p.statuses.length);
+  for (const s of p.statuses) w.u8(STATUS_TYPES.indexOf(s.type)).f32(s.mag).u16(Math.min(65535, s.ticks)).u8(s.src);
+};
+
+export const statusMaskOf = (p: PlayerState): number => {
+  let m = 0;
+  for (const s of p.statuses) m |= 1 << STATUS_TYPES.indexOf(s.type);
+  return m;
+};
+
+/** Public view of a player. `ultCost` and `chargeMax` come from hero data. */
+export const viewOf = (p: PlayerState, ultCost: number, chargeMaxTicks: number): PlayerView => ({
+  id: p.id,
+  team: p.team,
+  hero: p.hero,
+  alive: p.alive,
+  grounded: p.grounded,
+  pos: p.pos,
+  vel: p.vel,
+  yaw: p.yaw,
+  pitch: p.pitch,
+  health: p.health,
+  bonusHealth: p.bonusHealth,
+  ultPct: ultCost > 0 ? Math.min(100, Math.floor((p.ult / ultCost) * 100)) : 0,
+  ultActive: p.ultActiveTicks > 0,
+  statusMask: statusMaskOf(p),
+  reloading: p.reloadTicks > 0,
+  dashing: p.dashTicks > 0,
+  leaping: p.leaping,
+  castSlot: p.castSlot,
+  shotSeq: p.shotSeq & 0xff,
+  charge: chargeMaxTicks > 0 ? Math.min(255, Math.round((p.chargeTicks / chargeMaxTicks) * 255)) : 0,
+});
+
+const writeView = (v: PlayerView): void => {
+  w.u8(v.id | (v.team << 3) | ((v.castSlot + 1) << 4) | (v.alive ? 0x40 : 0) | (v.grounded ? 0x80 : 0));
+  w.u8((v.hero & 0x0f) | (v.ultActive ? 0x10 : 0) | (v.reloading ? 0x20 : 0) | (v.dashing ? 0x40 : 0) | (v.leaping ? 0x80 : 0));
+  w.u16(quantPos(v.pos.x)).u16(quantPos(v.pos.y)).u16(quantPos(v.pos.z));
+  w.i8(quantVel(v.vel.x)).i8(quantVel(v.vel.y)).i8(quantVel(v.vel.z));
+  w.u16(quantAngle(v.yaw)).i16(quantPitch(v.pitch));
+  w.u16(Math.max(0, Math.min(65535, Math.ceil(v.health)))).u8(Math.max(0, Math.min(255, Math.ceil(v.bonusHealth / 2))));
+  w.u8(v.ultPct).u16(v.statusMask).u8(v.shotSeq).u8(v.charge);
+};
+
+export const encodeSnapshot = (m: Omit<SnapshotMsg, 'type'>): Uint8Array => {
+  w.reset().u8(Msg.Snapshot).u32(m.tick).i8(Math.max(-127, Math.min(127, m.inputMargin)));
+  w.u8(m.self ? 1 : 0);
+  if (m.self) writeSelf(m.self);
+  w.u8(m.players.length);
+  for (const v of m.players) writeView(v);
+  return w.finish();
+};
+
+// ---------------------------------------------------------------------------------------------
+// Decoding. Any malformed message throws DecodeError; nothing else escapes.
+// ---------------------------------------------------------------------------------------------
+const readSelf = (r: ByteReader): PlayerState => {
+  const id = r.u8();
+  const team = r.u8();
+  const hero = r.u8();
+  const flags = r.u8();
+  const pos = { x: r.f32(), y: r.f32(), z: r.f32() };
+  const vel = { x: r.f32(), y: r.f32(), z: r.f32() };
+  const yaw = dequantAngle(r.u16());
+  const pitch = dequantPitch(r.i16());
+  const dashTicks = r.u8();
+  const dashVx = r.f32();
+  const dashVz = r.f32();
+  const leapSlot = r.i8();
+  const health = r.f32();
+  const bonusHealth = r.f32();
+  const bonusTicks = r.u16();
+  const respawnTicks = r.u16();
+  const ammo = r.f32();
+  const reloadTicks = r.u16();
+  const fireTicks = r.u16();
+  const chargeTicks = r.u16();
+  const shotSeq = r.u32();
+  const cd: [number, number] = [r.u16(), r.u16()];
+  const ult = r.f32();
+  const ultActiveTicks = r.u16();
+  const castSlot = r.i8();
+  const castTicks = r.u16();
+  const prevButtons = r.u8();
+  const n = r.u8();
+  if (n > 32) throw new DecodeError('too many statuses');
+  const statuses: StatusInst[] = [];
+  for (let i = 0; i < n; i++) {
+    const type = STATUS_TYPES[r.u8()];
+    if (!type) throw new DecodeError('bad status');
+    statuses.push({ type, mag: r.f32(), ticks: r.u16(), src: r.u8() });
+  }
+  return {
+    id, team, hero,
+    alive: (flags & 1) !== 0,
+    grounded: (flags & 2) !== 0,
+    leaping: (flags & 4) !== 0,
+    pos, vel, yaw, pitch, dashTicks, dashVx, dashVz, leapSlot,
+    health, bonusHealth, bonusTicks, respawnTicks,
+    ammo, reloadTicks, fireTicks, chargeTicks, shotSeq,
+    cd, ult, ultActiveTicks, castSlot, castTicks, statuses, prevButtons,
+  };
+};
+
+const readView = (r: ByteReader): PlayerView => {
+  const a = r.u8();
+  const b = r.u8();
+  const pos = { x: dequantPos(r.u16()), y: dequantPos(r.u16()), z: dequantPos(r.u16()) };
+  const vel = { x: dequantVel(r.i8()), y: dequantVel(r.i8()), z: dequantVel(r.i8()) };
+  return {
+    id: a & 0x07,
+    team: (a >> 3) & 1,
+    castSlot: ((a >> 4) & 3) - 1,
+    alive: (a & 0x40) !== 0,
+    grounded: (a & 0x80) !== 0,
+    hero: b & 0x0f,
+    ultActive: (b & 0x10) !== 0,
+    reloading: (b & 0x20) !== 0,
+    dashing: (b & 0x40) !== 0,
+    leaping: (b & 0x80) !== 0,
+    pos,
+    vel,
+    yaw: dequantAngle(r.u16()),
+    pitch: dequantPitch(r.i16()),
+    health: r.u16(),
+    bonusHealth: r.u8() * 2,
+    ultPct: r.u8(),
+    statusMask: r.u16(),
+    shotSeq: r.u8(),
+    charge: r.u8(),
+  };
+};
+
+export const decodeClientMsg = (data: Uint8Array): ClientMsg => {
+  const r = new ByteReader(data);
+  const type = r.u8();
+  switch (type) {
+    case Msg.Hello: {
+      const version = r.u8();
+      return { type, version, name: r.str(), room: r.str(), token: r.u32() };
+    }
+    case Msg.Input: {
+      const ackEvent = r.u32();
+      const n = r.u8();
+      if (n < 1 || n > INPUT_REDUNDANCY + 1) throw new DecodeError('bad input count');
+      const newest = r.u32();
+      const inputs: InputCmd[] = [];
+      for (let i = 0; i < n; i++) {
+        const tick = newest - i;
+        if (tick < 0) throw new DecodeError('bad input tick');
+        const moveX = r.i8() / 127;
+        const moveZ = r.i8() / 127;
+        const yaw = dequantAngle(r.u16());
+        const pitch = dequantPitch(r.i16());
+        const buttons = r.u8();
+        const viewTick = tick - r.u16() / 256;
+        inputs.push({ tick, moveX: Math.max(-1, moveX), moveZ: Math.max(-1, moveZ), yaw, pitch, buttons, viewTick });
+      }
+      return { type, inputs, ackEvent };
+    }
+    case Msg.Ping:
+      return { type, clientTime: r.f64() };
+    default:
+      throw new DecodeError(`unknown client message type ${type}`);
+  }
+};
+
+export const decodeServerMsg = (data: Uint8Array): ServerMsg => {
+  const r = new ByteReader(data);
+  const type = r.u8();
+  switch (type) {
+    case Msg.Welcome:
+      return { type, playerId: r.u8(), tick: r.u32(), room: r.str(), token: r.u32(), mapId: r.str() };
+    case Msg.Reject:
+      return { type, reason: r.str() };
+    case Msg.Pong:
+      return { type, clientTime: r.f64(), serverTick: r.f64() };
+    case Msg.Snapshot: {
+      const tick = r.u32();
+      const inputMargin = r.i8();
+      const self = r.u8() ? readSelf(r) : null;
+      const n = r.u8();
+      if (n > MAX_PLAYERS) throw new DecodeError('too many players');
+      const players: PlayerView[] = [];
+      for (let i = 0; i < n; i++) players.push(readView(r));
+      return { type, tick, inputMargin, self, players };
+    }
+    default:
+      throw new DecodeError(`unknown server message type ${type}`);
+  }
+};

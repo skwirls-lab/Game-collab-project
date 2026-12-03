@@ -1,3 +1,5 @@
+import { datan2, dcos, dsin } from './trig';
+
 export interface Vec3 {
   x: number;
   y: number;
@@ -54,14 +56,14 @@ export const lerpAngle = (a: number, b: number, t: number): number => a + wrapAn
  * positive pitch looks up.
  */
 export const aimDir = (yaw: number, pitch: number): Vec3 => {
-  const cp = Math.cos(pitch);
-  return { x: -Math.sin(yaw) * cp, y: Math.sin(pitch), z: -Math.cos(yaw) * cp };
+  const cp = dcos(pitch);
+  return { x: -dsin(yaw) * cp, y: dsin(pitch), z: -dcos(yaw) * cp };
 };
 /** Flat forward (XZ) for a yaw. */
-export const forwardXZ = (yaw: number): Vec3 => ({ x: -Math.sin(yaw), y: 0, z: -Math.cos(yaw) });
+export const forwardXZ = (yaw: number): Vec3 => ({ x: -dsin(yaw), y: 0, z: -dcos(yaw) });
 /** Flat right (XZ) for a yaw. */
-export const rightXZ = (yaw: number): Vec3 => ({ x: Math.cos(yaw), y: 0, z: -Math.sin(yaw) });
+export const rightXZ = (yaw: number): Vec3 => ({ x: dcos(yaw), y: 0, z: -dsin(yaw) });
 /** Yaw that faces along a flat direction. */
-export const yawFromDir = (dx: number, dz: number): number => Math.atan2(-dx, -dz);
+export const yawFromDir = (dx: number, dz: number): number => datan2(-dx, -dz);
 /** Pitch that faces along a direction. */
-export const pitchFromDir = (d: Vec3): number => Math.atan2(d.y, Math.sqrt(d.x * d.x + d.z * d.z));
+export const pitchFromDir = (d: Vec3): number => datan2(d.y, Math.sqrt(d.x * d.x + d.z * d.z));

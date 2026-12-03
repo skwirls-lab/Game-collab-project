@@ -29,6 +29,18 @@ export interface InputCmd {
 
 export const emptyInput = (tick = 0): InputCmd => ({ tick, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, viewTick: 0 });
 
+/** After this many consecutive ticks without real input, a repeated input stops moving and firing. */
+export const MAX_REPEAT_TICKS = 12;
+/**
+ * The input assumed for a tick whose real input never arrived: the previous one, held briefly.
+ * Server and client use the same rule so prediction stays aligned through gaps.
+ */
+export const repeatInput = (last: InputCmd, tick: number, missingRun: number): InputCmd => {
+  const viewTick = last.viewTick + (tick - last.tick);
+  if (missingRun > MAX_REPEAT_TICKS) return { ...last, tick, moveX: 0, moveZ: 0, buttons: 0, viewTick };
+  return { ...last, tick, viewTick };
+};
+
 export type StatusType =
   | 'slow'
   | 'haste'
