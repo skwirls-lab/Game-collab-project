@@ -317,6 +317,8 @@ describe('practice range', () => {
     expect(me.alive).toBe(true);
     expect(me.hero).toBe(BUL);
     expect(me.pos).toMatchObject({ x: 0, z: 5 });
+    // Nobody stands where the visitor appears.
+    for (const p of room.world.players) if (p !== me) expect(Math.hypot(p.pos.x - me.pos.x, p.pos.z - me.pos.z)).toBeGreaterThan(2);
     const ally = room.world.players.find((p) => p.team === 0 && p.id !== 0)!;
     expect(ally.health).toBeLessThan(env.heroes[ally.hero]!.stats.health);
     expect(room.world.players.filter((p) => p.team === 1 && p.alive)).toHaveLength(3);

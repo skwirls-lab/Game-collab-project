@@ -310,6 +310,12 @@ export class Room {
     this.world.woundedDummy = player.id;
     for (const p of this.world.players) spawnPlayer(this.ctx, p);
     player.health = maxHealthOf(this.env, player) * 0.4;
+    // The ally waits at the second friendly spawn, so a visitor does not appear inside it.
+    const beside = this.env.map.spawns.filter((sp) => sp.team === 0)[1];
+    if (beside) {
+      player.pos = { ...beside.pos };
+      player.yaw = beside.yaw;
+    }
     this.world.events.length = 0;
   }
 
