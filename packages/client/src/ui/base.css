@@ -22,7 +22,12 @@ body {
   inset: 0;
   pointer-events: none;
 }
-#ui > * {
+/* Only real controls take the mouse. Full-screen layers must let clicks through to the game. */
+#ui .panel,
+#ui button,
+#ui input,
+#ui select,
+#ui .net-overlay {
   pointer-events: auto;
 }
 .status-pill {
