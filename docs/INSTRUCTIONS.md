@@ -458,6 +458,7 @@ gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
 
 gcloud iam service-accounts create game-deployer --display-name "Game deployer"
 SA="game-deployer@$PROJECT_ID.iam.gserviceaccount.com"
+sleep 30   # a new service account takes a moment to become visible to IAM
 for ROLE in roles/run.admin roles/iam.serviceAccountUser roles/cloudbuild.builds.editor \
   roles/artifactregistry.admin roles/storage.admin roles/firebasehosting.admin \
   roles/serviceusage.serviceUsageConsumer; do
