@@ -46,6 +46,14 @@ Room modes: `control` and `tdm` run that flow on Beacon Yard; `range` is the pra
 
 A map is data (`shared/src/maps`): boxes with material tags, spawn points, spawn rooms, the control point, health packs and a waypoint graph. `maps/build.ts` builds one team's half and mirrors it. `maps/beaconYard.test.ts` walks every waypoint link and checks symmetry, walk time and sight lines, so a layout change that breaks play fails a test.
 
+## Bots
+
+A bot is a `Brain`: `think(world, env, self)` returns one tick of input, exactly what a client would send. `shared/src/bots/bot.ts` `createBot(level, seed)` is the real one; it is pure and seeded.
+
+Each tick it: works out who it can see (range, field of view, line of sight); picks a target; decides whether a teammate needs healing; keeps or changes its plan (objective, follow, hunt, retreat) and the waypoint route for it (`bots/nav.ts`); notices if it is stuck and gets itself out; chooses how to move (close in, back off, strafe, hold the point); turns its aim at a limited rate with a wandering error; fires when the aim is good enough and its reaction time has passed; and every few ticks considers each ability by what that ability is for.
+
+`BOT_LEVELS` is the difficulty table. `abilityUse` and `preferredRange` are everything a bot knows about a hero, and both read the hero's data. `bots/simulate.ts` plays whole bot matches without a network; `npm run sim:balance` prints statistics from batches of them.
+
 ## Client
 
 `client/src/game.ts` owns the frame loop. `core/netClient.ts` is the DOM-free network client that the headless tests also use. `ui/hud.ts` is the hero's own HUD; `ui/matchUi.ts` is everything about the match (lobby, hero select, objective, scoreboard, results). `window.__game` exposes read-only state for browser tests.

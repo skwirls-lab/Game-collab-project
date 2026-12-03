@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  Cmd, HEROES, SLOT_PRIMARY, TUNING, abilityOf, basicBrain, createEnv, inSpawnRoom, mapById, mapForMode, runDeterminismScript, testArena,
+  Cmd, HEROES, SLOT_PRIMARY, TUNING, abilityOf, createBot, createEnv, inSpawnRoom, mapById, mapForMode, runDeterminismScript, testArena,
   type GameEvent, type Intent, type MapDef, type ModeId, type PlayerState, type SimEnv, type SnapshotMsg, type Vec3,
 } from '@game/shared';
 import { Cues } from './audio/cues';
@@ -169,7 +169,7 @@ export class Game {
   }
 
   private makeBot(seed: number): (tick: number) => RawInput {
-    const play = botInput(basicBrain(seed), this.env);
+    const play = botInput(createBot(1, seed), this.env);
     return () => play(this.net.predicted, this.net.remotePlayers(performance.now()), this.net.match);
   }
 

@@ -41,3 +41,5 @@ export * from './match/roster';
 export * from './net/protocol';
 export * from './bots/nav';
 export * from './bots/brain';
+export * from './bots/bot';
+export * from './bots/simulate';

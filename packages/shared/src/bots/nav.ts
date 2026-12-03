@@ -13,11 +13,23 @@ const dist3 = (a: Vec3, b: Vec3): number => {
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 };
 const CHEST = 1.0;
-const lift = (p: Vec3): Vec3 => ({ x: p.x, y: p.y + CHEST, z: p.z });
+const SHOULDER = 0.45;
 
-/** The waypoint to start from: the nearest one that can be walked to in a straight line, else simply the nearest. */
+/** Whether a body, not just a ray, can go straight from `a` to `b`: both shoulders must have a clear line. */
+export const clearWalk = (col: CollisionWorld, a: Vec3, b: Vec3): boolean => {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const len = Math.sqrt(dx * dx + dz * dz);
+  if (len < 0.01) return true;
+  const ox = (-dz / len) * SHOULDER, oz = (dx / len) * SHOULDER;
+  for (const k of [-1, 1]) {
+    if (!col.lineOfSight({ x: a.x + ox * k, y: a.y + CHEST, z: a.z + oz * k }, { x: b.x + ox * k, y: b.y + CHEST, z: b.z + oz * k })) return false;
+  }
+  return true;
+};
+
+/** The waypoint to start from: the nearest one on our level that can be walked to in a straight line, else the nearest on our level, else simply the nearest. */
 export const nearestWaypoint = (map: MapDef, col: CollisionWorld | null, pos: Vec3): number => {
-  let best = -1, bestD = Infinity, bestSeen = -1, bestSeenD = Infinity;
+  let best = -1, bestD = Infinity, bestLevel = -1, bestLevelD = Infinity, bestSeen = -1, bestSeenD = Infinity;
   for (let i = 0; i < map.waypoints.length; i++) {
     const w = map.waypoints[i]!;
     // Height counts double, so a bot under the gantry does not pick a node on top of it.
@@ -26,16 +38,29 @@ export const nearestWaypoint = (map: MapDef, col: CollisionWorld | null, pos: Ve
       bestD = d;
       best = i;
     }
-    if (d < bestSeenD && Math.abs(pos.y - w.pos.y) < 1.2 && col && col.lineOfSight(lift(pos), lift(w.pos))) {
+    if (Math.abs(pos.y - w.pos.y) >= 1.2) continue;
+    if (d < bestLevelD) {
+      bestLevelD = d;
+      bestLevel = i;
+    }
+    if (d < bestSeenD && col && clearWalk(col, pos, w.pos)) {
       bestSeenD = d;
       bestSeen = i;
     }
   }
-  return bestSeen >= 0 ? bestSeen : best;
+  // Never start from a node on another level (a platform edge beside us) while one on ours exists.
+  return bestSeen >= 0 ? bestSeen : bestLevel >= 0 ? bestLevel : best;
 };
 
-/** Shortest path over the waypoint graph (A*), as waypoint indices from `from` to `to` inclusive. Empty when unreachable. */
-export const findPath = (map: MapDef, from: number, to: number): number[] => {
+/** How much longer a step onto waypoint `i` should count than its length (1 or more). */
+export type NodeWeight = (i: number) => number;
+
+/**
+ * Shortest path over the waypoint graph (A*), as waypoint indices from `from` to `to` inclusive.
+ * Empty when unreachable. `weight` makes some waypoints dearer to step onto, which also settles
+ * ties between mirror-image routes that would otherwise fall to whichever has the lower index.
+ */
+export const findPath = (map: MapDef, from: number, to: number, weight?: NodeWeight): number[] => {
   const wps = map.waypoints;
   if (!wps[from] || !wps[to]) return [];
   const n = wps.length;
@@ -57,7 +82,7 @@ export const findPath = (map: MapDef, from: number, to: number): number[] => {
     if (cur === to) break;
     done[cur] = true;
     for (const j of wps[cur]!.links) {
-      const d = g[cur]! + dist3(wps[cur]!.pos, wps[j]!.pos);
+      const d = g[cur]! + dist3(wps[cur]!.pos, wps[j]!.pos) * (weight ? weight(j) : 1);
       if (d < g[j]!) {
         g[j] = d;
         prev[j] = cur;
@@ -93,19 +118,24 @@ export interface Route {
 
 export const ARRIVE_RADIUS = 0.7;
 
-export const routeTo = (map: MapDef, col: CollisionWorld | null, pos: Vec3, to: number): Route => {
-  const path = findPath(map, nearestWaypoint(map, col, pos), to);
+export const routeTo = (map: MapDef, col: CollisionWorld | null, pos: Vec3, to: number, weight?: NodeWeight): Route => {
+  const path = findPath(map, nearestWaypoint(map, col, pos), to, weight);
   // Skip the first node when the second can be walked to directly: no doubling back.
   let at = 0;
   if (path.length > 1 && col) {
     const a = map.waypoints[path[0]!]!.pos, b = map.waypoints[path[1]!]!.pos;
-    if (flatDist(pos, b) < flatDist(a, b) + 0.5 && Math.abs(pos.y - b.y) < 1.2 && col.lineOfSight(lift(pos), lift(b))) at = 1;
+    if (flatDist(pos, b) < flatDist(a, b) + 0.5 && Math.abs(pos.y - b.y) < 1.2 && clearWalk(col, pos, b)) at = 1;
   }
   return { path, at };
 };
 
+/** How far ahead along the current leg a bot steers for. */
+const LOOKAHEAD = 1.5;
+
 /**
  * Advance along a route. Returns the yaw to walk along, or null when the route is finished.
+ * Between two waypoints the bot steers for a spot a little ahead of itself on the line that joins
+ * them, so being pushed sideways (a fight, a dash) does not walk it off a ramp or into a corner.
  */
 export const followRoute = (map: MapDef, route: Route, pos: Vec3): number | null => {
   while (route.at < route.path.length) {
@@ -114,7 +144,51 @@ export const followRoute = (map: MapDef, route: Route, pos: Vec3): number | null
       route.at++;
       continue;
     }
+    if (route.at > 0) {
+      const a = map.waypoints[route.path[route.at - 1]!]!.pos;
+      const sx = w.x - a.x, sz = w.z - a.z;
+      const len2 = sx * sx + sz * sz;
+      if (len2 > 0.01) {
+        const len = Math.sqrt(len2);
+        const along = Math.max(0, Math.min(1, ((pos.x - a.x) * sx + (pos.z - a.z) * sz) / len2));
+        const ahead = Math.min(1, along + LOOKAHEAD / len);
+        const tx = a.x + sx * ahead, tz = a.z + sz * ahead;
+        if (flatDist(pos, { x: tx, y: 0, z: tz }) > 0.05) return yawFromDir(tx - pos.x, tz - pos.z);
+      }
+    }
     return yawFromDir(w.x - pos.x, w.z - pos.z);
   }
   return null;
+};
+
+/**
+ * A route for a bot that is stuck walking to `avoid`: go back to the waypoint before it and
+ * approach again along the line between them.
+ */
+export const routeBackVia = (map: MapDef, pos: Vec3, avoid: number, to: number, weight?: NodeWeight): Route | null => {
+  const node = map.waypoints[avoid];
+  if (!node) return null;
+  let back = -1, backD = Infinity;
+  for (const j of node.links) {
+    const d = flatDist(pos, map.waypoints[j]!.pos) + Math.abs(pos.y - map.waypoints[j]!.pos.y) * 2;
+    if (d < backD) {
+      backD = d;
+      back = j;
+    }
+  }
+  if (back < 0) return null;
+  const rest = findPath(map, avoid, to, weight);
+  return rest.length > 0 ? { path: [back, ...rest], at: 0 } : null;
+};
+
+/**
+ * A weight that makes a team prefer ways through its own half of the map: waypoints nearer the
+ * enemy's spawn than its own count as `factor` times their length.
+ */
+export const homeSideWeight = (map: MapDef, team: number, factor: number): NodeWeight => {
+  const mine = map.spawns.find((s) => s.team === team)?.pos;
+  const theirs = map.spawns.find((s) => s.team !== team)?.pos;
+  if (!mine || !theirs) return () => 1;
+  const dear = map.waypoints.map((w) => flatDist(w.pos, theirs) < flatDist(w.pos, mine) - 0.01);
+  return (i) => (dear[i] ? factor : 1);
 };

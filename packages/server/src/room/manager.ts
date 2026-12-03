@@ -48,6 +48,7 @@ export class RoomManager {
       env: this.envFor(mode),
       now: this.opts.now,
       randomToken: () => (Math.floor(this.opts.random() * 0xfffffffe) + 1) >>> 0,
+      seed: Math.floor(this.opts.random() * 0xffffffff) >>> 0,
     });
     this.rooms.set(code, room);
     return room;

@@ -1,5 +1,5 @@
 import {
-  Cmd, DRAW, MATCH_RULES, NO_WINNER, basicBrain, beaconYard, createEnv, heroIndex, initPhysics,
+  Cmd, DRAW, MATCH_RULES, NO_WINNER, createBot, beaconYard, createEnv, heroIndex, initPhysics,
   type GameEvent, type ModeId, type SimEnv,
 } from '@game/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -44,7 +44,7 @@ const startMatch = (mode: ModeId, seed: number): { h: Harness; a: SimClient; b: 
 
   // From here each client is played by a script that reads the server's world and answers with inputs.
   for (const [c, k] of [[a, 1], [b, 2]] as const) {
-    const brain = basicBrain(seed * 10 + k);
+    const brain = createBot(1, seed * 10 + k);
     c.input = (_tick, cl) => brain.think(h.room.world, env, cl.server);
   }
   h.run(MATCH_RULES.countdownSec * 1000 + 200);

@@ -1,5 +1,5 @@
 # Build progress
-Current phase: 6   Last gate passed: G5   Updated: 2026-12-03
+Current phase: 7   Last gate passed: G6   Updated: 2026-12-03
 
 ## Inputs
 Project ID: present (test-hero-shooter)   Deploy identity: present (keyless, probe verified)   Region: us-east1
@@ -52,13 +52,13 @@ Docker: available locally
 - [x] 5.5 Spawn rooms — Team-only doors, protection until leaving the room, health packs; unit tests on Beacon Yard
 - [x] 5.6 Reconnect within the grace period — Bot covers a dropped human for 30 s, token reclaims the seat, late joiner takes a bot; unit and integration tests
 - [x] 5.7 Functional HUD — Objective bar, timer, ability timers, ultimate meter, feed with names, scoreboard (Tab), results; browser tests read DOM and `window.__game`
-- [ ] 6.1 Bot brain as a pure function in `shared/bots`
-- [ ] 6.2 Combat
-- [ ] 6.3 Role behaviours
-- [ ] 6.4 Ability and ultimate usage from per-primitive hints, with conditions
-- [ ] 6.5 Objective play in both modes
-- [ ] 6.6 Bot fill and takeover wired into the room
-- [ ] 6.7 `sim
+- [x] 6.1 Bot brain as a pure function in `shared/bots` — `bots/bot.ts` `createBot(level, seed)`: line of sight and field of view, A* over waypoints, line-following steering, an unstick ladder; the simulator flags any living bot that walks under 0.75 m in 3 s, and 40 full matches show none
+- [x] 6.2 Combat — Target choice, reaction delay, wandering aim error and turn rate by level, projectile lead and drop, range from the weapon, reloads when safe; duel tests per level
+- [x] 6.3 Role behaviours — Tank takes and holds the point; damage may flank; support walks with a teammate and heals the most hurt; hurt bots go for a health pack or fall back; scenario tests
+- [x] 6.4 Ability and ultimate usage from per-primitive hints, with conditions — `abilityUse` derives one of thirteen uses from an ability's primitives; in 20-match batches every ability is used 5 to 25 times a match and ultimates 1 to 4 times
+- [x] 6.5 Objective play in both modes — `bots/simulate.ts` plays whole bot matches; integration test plays 20 per mode to a result
+- [x] 6.6 Bot fill and takeover wired into the room — Room seats use `createBot` at the lobby's bot level, seeded per room; the autoplay browser test plays a bot match to the results and a rematch
+- [x] 6.7 `sim:balance` — Per-hero table, match lengths, stall report and a west-against-east side check; options for mode, level, seed, count
 - [ ] 7.1 Render pipeline
 - [ ] 7.2 Character builder and skeleton
 - [ ] 7.3 Animator
@@ -84,6 +84,7 @@ Docker: available locally
 - [ ] 9.9 Fold `docs/build/` into `docs/HANDOVER
 
 ## Gates
+- G6 passed 2026-12-03: 20 consecutive bot matches per mode finish with a result, no stalled bots (integration test); full 3v3 with bots measures tick mean 0.15 ms and 99th percentile 0.45 ms against budgets of 1.5 and 4, bandwidth 8.5 kB/s down and 2.8 kB/s up against 10 and 3; 234 unit, 37 integration, 11 browser tests green.
 - G0 passed 2026-12-03: verify green locally and in CI, fresh clone builds.
 - G1 passed 2026-12-03 (hard): netcode suite green; two-browser test green; deployed build passes the remote smoke.
 - G2 passed 2026-12-03 (hard): lag compensation suite green; scripted duel plays in the browser.
@@ -92,7 +93,9 @@ Docker: available locally
 - G3 passed 2026-12-03 (hard): 144 unit, 26 integration, 6 browser tests green; D7 demonstrated; determinism hash (now including all combat) identical in Node and Chromium.
 
 ## Known issues
-(none)
+- Balance (for 9.1): in bot matches the Skirmisher takes about 11 eliminations a deathmatch to the Bulwark's 3, and the Bulwark dies most. Not tuned yet.
+- Bandwidth per client in a full match is 8.5 kB/s down against a budget of 10: within budget, little headroom (9.2).
+- Cosmetic (phase 7): the status pill overlaps the health box; bot names in the feed do not say which team.
 
 ## Blocked on owner
 (none)

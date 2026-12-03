@@ -1,6 +1,6 @@
 import {
   Cmd, DecodeError, HitboxHistory, MAX_PLAYERS, MODES, Msg, RECONNECT_GRACE_TICKS, SNAPSHOT_INTERVAL, TEAM_SIZE, TICK_MS, TICK_RATE,
-  autoPickHero, basicBrain, beginCountdown, beginHeroSelect, canSwapHero, decodeClientMsg, emptyInput, encodePong, encodeRoster,
+  autoPickHero, createBot, hashCombine, beginCountdown, beginHeroSelect, canSwapHero, decodeClientMsg, emptyInput, encodePong, encodeRoster,
   encodeSnapshot, encodeWelcome, findPlayer, heroAvailable, idleBrain, isOpenEnded, isTestHero, matchViewOf, maxHealthOf, newMatch,
   newPlayerState, newWorld, repeatInput, secToTicks, spawnPlayer, statsOf, stepWorld, strafeBrain, swapHero, viewOf,
   type Brain, type CommandMsg, type GameEvent, type InputCmd, type InputMsg, type MapDef, type ModeId, type PlayerState,
@@ -85,6 +85,8 @@ export interface RoomOptions {
   defaultHero?: number;
   /** Makes the brain for a bot. `level` is the difficulty 0..2. */
   brainFor?: (level: number, seed: number) => Brain;
+  /** Varies the bots between rooms. */
+  seed?: number;
   botLevel?: number;
 }
 
@@ -98,6 +100,7 @@ export class Room {
   private readonly now: () => number;
   private readonly randomToken: () => number;
   private readonly brainFor: (level: number, seed: number) => Brain;
+  private readonly seed: number;
   private lastStepAt: number;
   private rosterDirty = true;
   private matchCount = 0;
@@ -120,8 +123,9 @@ export class Room {
     this.world = newWorld(opts.mode ?? 'free');
     const firstPlayable = this.env.heroes.findIndex((h) => !isTestHero(h));
     this.defaultHero = opts.defaultHero ?? (this.mode === 'range' && firstPlayable >= 0 ? firstPlayable : 0);
-    this.brainFor = opts.brainFor ?? ((_level, seed) => basicBrain(seed));
+    this.brainFor = opts.brainFor ?? ((level, seed) => createBot(level, seed));
     this.botLevel = opts.botLevel ?? 1;
+    this.seed = opts.seed ?? 1;
     if (this.mode === 'range') this.addRangeDummies();
   }
 
@@ -264,7 +268,7 @@ export class Room {
   }
 
   private newBrain(id: number): Brain {
-    return this.brainFor(this.botLevel, (this.matchCount * 31 + id * 7919 + 1) >>> 0);
+    return this.brainFor(this.botLevel, hashCombine(this.seed, this.matchCount, id));
   }
 
   /** Hero indices chosen by a team's members, leaving out one seat. */
