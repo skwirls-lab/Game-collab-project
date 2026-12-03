@@ -10,9 +10,11 @@ export interface Params {
   jitter: number;
   loss: number;
   debug: boolean;
-  /** '' (off), 'wander', 'duel' or 'kit'. `autoplay=1` means wander. */
-  autoplay: '' | 'wander' | 'duel' | 'kit';
+  /** '' (off), 'wander', 'duel', 'kit' or 'bot' (a bot brain plays, and clicks through the lobby). `autoplay=1` means wander. */
+  autoplay: '' | 'wander' | 'duel' | 'kit' | 'bot';
   range: boolean;
+  /** Ask for a short match when creating the room. */
+  short: boolean;
   shot: string;
   determinism: boolean;
 }
@@ -31,15 +33,16 @@ export const parseParams = (search: string): Params => {
     name: (q.get('name') ?? '').slice(0, 16),
     hero: q.get('hero') ?? '',
     team: team === '0' || team === 'a' ? 0 : team === '1' || team === 'b' ? 1 : null,
-    mode: q.get('mode') ?? '',
+    mode: q.get('range') === '1' ? 'range' : (['control', 'tdm', 'range', 'free'].includes(q.get('mode') ?? '') ? q.get('mode')! : ''),
     bots: q.get('bots') ?? '',
     quality: quality === 'low' || quality === 'high' ? quality : 'medium',
     lag: num('lag'),
     jitter: num('jitter'),
     loss: Math.min(50, num('loss')),
     debug: q.get('debug') === '1',
-    autoplay: q.get('autoplay') === 'duel' ? 'duel' : q.get('autoplay') === 'kit' ? 'kit' : q.get('autoplay') === '1' || q.get('autoplay') === 'wander' ? 'wander' : '',
+    autoplay: q.get('autoplay') === 'bot' ? 'bot' : q.get('autoplay') === 'duel' ? 'duel' : q.get('autoplay') === 'kit' ? 'kit' : q.get('autoplay') === '1' || q.get('autoplay') === 'wander' ? 'wander' : '',
     range: q.get('range') === '1',
+    short: q.get('short') === '1',
     shot: q.get('shot') ?? '',
     determinism: q.get('determinism') === '1',
   };

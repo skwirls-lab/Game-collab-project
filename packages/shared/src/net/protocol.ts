@@ -74,6 +74,8 @@ export const Cmd = {
   Mode: 5,
   /** arg = bot difficulty 0..2 (lobby only). */
   BotLevel: 6,
+  /** arg 1 = short match, 0 = standard (lobby only). */
+  Short: 7,
 } as const;
 export interface CommandMsg {
   type: typeof Msg.Command;
@@ -106,6 +108,7 @@ export interface RosterMsg {
 export interface MatchView {
   mode: ModeId;
   phase: MatchPhase;
+  short: boolean;
   phaseTicks: number;
   playTicks: number;
   /** Control: progress in percent (two decimals). Deathmatch: eliminations. */
@@ -125,7 +128,7 @@ export const matchViewOf = (m: MatchState, packs: readonly number[]): MatchView 
   let mask = 0;
   for (let i = 0; i < packs.length && i < 8; i++) if (packs[i] === 0) mask |= 1 << i;
   return {
-    mode: m.mode, phase: m.phase, phaseTicks: m.phaseTicks, playTicks: m.playTicks, score: m.score, owner: m.owner, capTeam: m.capTeam,
+    mode: m.mode, phase: m.phase, short: m.short, phaseTicks: m.phaseTicks, playTicks: m.playTicks, score: m.score, owner: m.owner, capTeam: m.capTeam,
     capProgress: m.capProgress, contested: m.contested, overtime: m.overtime, winner: m.winner, packs: mask,
   };
 };
@@ -390,7 +393,7 @@ export const encodeSnapshot = (m: Omit<SnapshotMsg, 'type' | 'entities'> & { ent
   const t = m.match;
   w.u8(PHASES.indexOf(t.phase) | (MODES.indexOf(t.mode) << 3)).u16(u16c(t.phaseTicks)).u16(u16c(t.playTicks));
   w.u16(u16c(t.score[0] * 100)).u16(u16c(t.score[1] * 100));
-  w.u8((t.owner + 1) | ((t.capTeam + 1) << 2) | (t.contested ? 0x10 : 0) | (t.overtime ? 0x20 : 0));
+  w.u8((t.owner + 1) | ((t.capTeam + 1) << 2) | (t.contested ? 0x10 : 0) | (t.overtime ? 0x20 : 0) | (t.short ? 0x40 : 0));
   w.u8(Math.max(0, Math.min(255, Math.round(t.capProgress * 255)))).i8(t.winner).u8(t.packs);
   return w.finish();
 };
@@ -607,7 +610,7 @@ export const decodeServerMsg = (data: Uint8Array): ServerMsg => {
       const score: [number, number] = [r.u16() / 100, r.u16() / 100];
       const f = r.u8();
       const match: MatchView = {
-        mode, phase, phaseTicks, playTicks, score,
+        mode, phase, short: (f & 0x40) !== 0, phaseTicks, playTicks, score,
         owner: (f & 3) - 1, capTeam: ((f >> 2) & 3) - 1, contested: (f & 0x10) !== 0, overtime: (f & 0x20) !== 0,
         capProgress: r.u8() / 255, winner: r.i8(), packs: r.u8(),
       };

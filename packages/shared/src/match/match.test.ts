@@ -5,7 +5,7 @@ import { initPhysics } from '../sim/collision';
 import { TestWorld } from '../sim/testkit';
 import { hasStatus } from '../sim/types';
 import { beginCountdown, beginHeroSelect } from './flow';
-import { DRAW, MATCH_RULES, NO_WINNER, newMatch, stepControl, stepTdm, type MatchState } from './match';
+import { DRAW, MATCH_RULES, NO_WINNER, newMatch, resetMatch, stepControl, stepTdm, type MatchState } from './match';
 
 beforeAll(() => initPhysics());
 
@@ -152,6 +152,25 @@ describe('Team Deathmatch', () => {
     d.playTicks = cap;
     stepTdm(d, [0, 0]);
     expect(d.winner).toBe(DRAW);
+  });
+});
+
+describe('short matches', () => {
+  it('Control fills four times as fast and Deathmatch ends at 6', () => {
+    const m: MatchState = { ...newMatch('control', true), phase: 'playing' };
+    run(m, [1, 0], CAP + secToTicks(MATCH_RULES.short.secPerPercent) * 100);
+    expect(m.winner).toBe(0);
+    expect(m.playTicks).toBe(CAP + 1500);
+    const d: MatchState = { ...newMatch('tdm', true), phase: 'playing' };
+    for (let i = 0; i < 5; i++) stepTdm(d, [0, 1]);
+    expect(d.winner).toBe(NO_WINNER);
+    stepTdm(d, [0, 1]);
+    expect(d.winner).toBe(1);
+  });
+  it('the choice survives a rematch', () => {
+    const m = newMatch('tdm', true);
+    resetMatch(m);
+    expect(m).toMatchObject({ short: true, phase: 'heroSelect', mode: 'tdm' });
   });
 });
 

@@ -6,10 +6,10 @@ test('two browsers in one room see each other move', async ({ browser }) => {
   const a = await browser.newPage();
   const b = await browser.newPage();
   const errors = [...watchErrors(a), ...watchErrors(b)];
-  await a.goto('/?autoplay=1&name=Ann');
+  await a.goto('/?mode=free&autoplay=1&name=Ann');
   await a.waitForFunction(() => (window as any).__game?.state === 'joined');
   const room = await a.evaluate(() => (window as any).__game.room as string);
-  await b.goto(`/?autoplay=1&name=Bob&room=${room}`);
+  await b.goto(`/?mode=free&autoplay=1&name=Bob&room=${room}`);
   await b.waitForFunction(() => (window as any).__game?.state === 'joined');
 
   // Each page sees exactly one remote player, and that player moves.
@@ -39,7 +39,7 @@ test('two browsers in one room see each other move', async ({ browser }) => {
 
 test('lag simulator: lag=100 shows about 100 ms of ping and prediction stays accurate', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.goto('/?autoplay=1&debug=1&lag=100');
+  await page.goto('/?mode=free&autoplay=1&debug=1&lag=100');
   await expect(page.getByTestId('net-overlay')).toBeVisible();
   await page.waitForFunction(() => (window as any).__game?.metrics.snapshots > 120);
   await expect.poll(() => page.evaluate(() => (window as any).__game.shownPing), { timeout: 15_000 }).toBeGreaterThan(90);
@@ -54,7 +54,7 @@ test('lag simulator: lag=100 shows about 100 ms of ping and prediction stays acc
 test('the simulation is bit-identical in the browser and in Node', async ({ page }) => {
   await initPhysics();
   const expected = runDeterminismScript(testArena, 20261203, 3600);
-  await page.goto('/?autoplay=1');
+  await page.goto('/?mode=free&autoplay=1');
   await page.waitForFunction(() => (window as any).__game?.frames > 1);
   const actual = await page.evaluate(() => (window as any).__game.determinism(20261203, 3600));
   expect(actual).toBe(expected);

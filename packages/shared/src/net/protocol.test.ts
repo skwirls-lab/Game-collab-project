@@ -124,13 +124,13 @@ describe('entities and events on the wire', () => {
 describe('match state and roster on the wire', () => {
   it('the match block survives a round trip', () => {
     const match: MatchView = {
-      mode: 'control', phase: 'playing', phaseTicks: 0, playTicks: 12345, score: [42.59, 99], owner: 1, capTeam: 0,
+      mode: 'control', phase: 'playing', short: true, phaseTicks: 0, playTicks: 12345, score: [42.59, 99], owner: 1, capTeam: 0,
       capProgress: 0.6, contested: true, overtime: true, winner: -1, packs: 0b10,
     };
     const out = decodeServerMsg(encodeSnapshot({ tick: 3, inputMargin: 0, self: null, players: [], entities: [], eventBase: 0, events: [], match })) as SnapshotMsg;
     expect({ ...out.match, capProgress: 0 }).toEqual({ ...match, capProgress: 0 });
     expect(out.match.capProgress).toBeCloseTo(0.6, 2);
-    const done: MatchView = { ...match, mode: 'tdm', phase: 'results', phaseTicks: 900, score: [20, 17], owner: -1, capTeam: -1, contested: false, overtime: false, winner: 2, capProgress: 0, packs: 3 };
+    const done: MatchView = { ...match, mode: 'tdm', phase: 'results', short: false, phaseTicks: 900, score: [20, 17], owner: -1, capTeam: -1, contested: false, overtime: false, winner: 2, capProgress: 0, packs: 3 };
     expect((decodeServerMsg(encodeSnapshot({ tick: 3, inputMargin: 0, self: null, players: [], entities: [], eventBase: 0, events: [], match: done })) as SnapshotMsg).match).toEqual(done);
   });
 

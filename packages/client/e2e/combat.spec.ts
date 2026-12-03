@@ -5,10 +5,10 @@ test('a scripted duel: shots, hit feedback, an elimination in the feed, and a re
   const a = await browser.newPage();
   const b = await browser.newPage();
   const errors = [...watchErrors(a), ...watchErrors(b)];
-  await a.goto('/?autoplay=duel&name=Ann');
+  await a.goto('/?mode=free&autoplay=duel&name=Ann');
   await a.waitForFunction(() => (window as any).__game?.state === 'joined');
   const room = await a.evaluate(() => (window as any).__game.room as string);
-  await b.goto(`/?autoplay=duel&name=Bob&room=${room}`);
+  await b.goto(`/?mode=free&autoplay=duel&name=Bob&room=${room}`);
   await b.waitForFunction(() => (window as any).__game?.state === 'joined');
 
   // The functional HUD is up and shows full health.
@@ -26,7 +26,7 @@ test('a scripted duel: shots, hit feedback, an elimination in the feed, and a re
   await b.waitForFunction(() => (window as any).__game.feed.length > 0, undefined, { timeout: 10_000 });
   const feedA = await a.evaluate(() => (window as any).__game.feed[0] as string);
   const feedB = await b.evaluate(() => (window as any).__game.feed[0] as string);
-  expect(feedA).toMatch(/^Player \d ▸ Player \d$/);
+  expect(feedA).toMatch(/^(Ann ▸ Bob|Bob ▸ Ann)$/);
   expect(feedB).toBe(feedA);
   await expect(a.getByTestId('kill-feed')).toContainText('▸');
 
@@ -50,10 +50,10 @@ test('every primitive has a visual and a sound cue, and fires without errors', a
   const a = await browser.newPage();
   const b = await browser.newPage();
   const errors = [...watchErrors(a), ...watchErrors(b)];
-  await a.goto('/?autoplay=kit&hero=sampler');
+  await a.goto('/?mode=free&autoplay=kit&hero=sampler');
   await a.waitForFunction(() => (window as any).__game?.state === 'joined');
   const room = await a.evaluate(() => (window as any).__game.room as string);
-  await b.goto(`/?room=${room}`);
+  await b.goto(`/?mode=free&room=${room}`);
   await b.waitForFunction(() => (window as any).__game?.state === 'joined');
 
   const kinds = ['hitscan', 'projectile', 'melee', 'beam', 'dash', 'leap', 'barrier', 'zone', 'mine', 'selfBuff', 'allyBuff', 'areaBuff'];

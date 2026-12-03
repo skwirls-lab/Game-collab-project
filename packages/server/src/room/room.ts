@@ -375,7 +375,8 @@ export class Room {
       case Cmd.Hero: {
         const hero = this.env.heroes[msg.arg];
         if (!hero || (!open && isTestHero(hero))) break;
-        if (!heroAvailable(this.env.heroes, this.teamPicks(slot.team, slot.id), msg.arg)) break;
+        // One of each hero per team applies to matches; the range and free play have no such limit.
+        if (!open && !heroAvailable(this.env.heroes, this.teamPicks(slot.team, slot.id), msg.arg)) break;
         if (before) {
           slot.pick = msg.arg;
         } else if ((open || m.phase === 'countdown' || m.phase === 'playing') && canSwapHero(this.ctx, player)) {
@@ -393,9 +394,12 @@ export class Room {
         break;
       case Cmd.Mode: {
         const mode = MODES[msg.arg];
-        if (!open && m.phase === 'lobby' && (mode === 'control' || mode === 'tdm')) this.world.match = newMatch(mode);
+        if (!open && m.phase === 'lobby' && (mode === 'control' || mode === 'tdm')) this.world.match = newMatch(mode, m.short);
         break;
       }
+      case Cmd.Short:
+        if (!open && m.phase === 'lobby') m.short = msg.arg !== 0;
+        break;
       case Cmd.BotLevel:
         if (before) this.botLevel = Math.max(0, Math.min(2, msg.arg));
         break;

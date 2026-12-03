@@ -89,6 +89,9 @@ describe('lobby', () => {
     expect(room.mode).toBe('tdm');
     cmd(room, a.conn, Cmd.BotLevel, 2);
     expect(room.botLevel).toBe(2);
+    cmd(room, a.conn, Cmd.Short, 1);
+    cmd(room, a.conn, Cmd.Mode, 0);
+    expect(room.world.match).toMatchObject({ mode: 'control', short: true });
   });
 
   it('seats at most three a side and six in all', () => {
@@ -331,6 +334,10 @@ describe('practice range', () => {
     const room = make('range');
     const a = join(room, 'a');
     const me = room.world.players[0]!;
+    // Even the hero the ally dummy is playing: the one-per-team rule is for matches.
+    const allyHero = room.world.players.find((p) => p.team === 0 && p.id !== 0)!.hero;
+    cmd(room, a.conn, Cmd.Hero, allyHero);
+    expect(me.hero).toBe(allyHero);
     cmd(room, a.conn, Cmd.Hero, MEN);
     expect(me.hero).toBe(MEN);
     steps(room, 300);

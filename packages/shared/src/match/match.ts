@@ -29,6 +29,8 @@ export const MATCH_RULES = {
     overtimeAt: 99,
   },
   tdm: { target: 20, timeCapSec: 6 * 60 },
+  /** A short match, chosen in the lobby: quicker to a result with the same rules. */
+  short: { secPerPercent: 0.25, tdmTarget: 6 },
   pack: { heal: 75, respawnSec: 15, radius: 1.1 },
 } as const;
 
@@ -41,6 +43,8 @@ export interface MatchState {
   phase: MatchPhase;
   /** Ticks left in the current phase; 0 when the phase is untimed or its time is up. */
   phaseTicks: number;
+  /** Short match (see `MATCH_RULES.short`). */
+  short: boolean;
   /** Ticks played in the current match. */
   playTicks: number;
   /** Per team. Control: progress 0..100. Deathmatch: eliminations. */
@@ -58,8 +62,9 @@ export interface MatchState {
   overtime: boolean;
 }
 
-export const newMatch = (mode: ModeId = 'control'): MatchState => ({
+export const newMatch = (mode: ModeId = 'control', short = false): MatchState => ({
   mode,
+  short,
   phase: isOpenEnded(mode) ? 'playing' : 'lobby',
   phaseTicks: 0,
   playTicks: 0,
@@ -74,7 +79,7 @@ export const newMatch = (mode: ModeId = 'control'): MatchState => ({
 
 /** Start a fresh match in the same mode, back at hero select. */
 export const resetMatch = (m: MatchState): void => {
-  const fresh = newMatch(m.mode);
+  const fresh = newMatch(m.mode, m.short);
   Object.assign(m, fresh, { phase: isOpenEnded(m.mode) ? 'playing' : 'heroSelect', phaseTicks: isOpenEnded(m.mode) ? 0 : secToTicks(MATCH_RULES.heroSelectSec) });
 };
 
@@ -129,7 +134,7 @@ export const stepControl = (m: MatchState, present: readonly [number, number]): 
     m.overtime = false;
   } else if (m.owner >= 0) {
     const enemyOn = present[1 - m.owner]! > 0;
-    const next = m.score[m.owner]! + 1 / secToTicks(R.secPerPercent);
+    const next = m.score[m.owner]! + 1 / secToTicks(m.short ? MATCH_RULES.short.secPerPercent : R.secPerPercent);
     if (next >= R.overtimeAt && enemyOn) {
       // The match stays open for as long as the other team keeps a foot on the point.
       m.score[m.owner] = Math.max(m.score[m.owner]!, R.overtimeAt);
@@ -160,11 +165,12 @@ export const stepControl = (m: MatchState, present: readonly [number, number]): 
 /** Advance Team Deathmatch by one tick. `kills` is this tick's eliminations of the other team, per team. */
 export const stepTdm = (m: MatchState, kills: readonly [number, number]): ModeEvent[] => {
   const R = MATCH_RULES.tdm;
+  const target = m.short ? MATCH_RULES.short.tdmTarget : R.target;
   m.score[0] += kills[0];
   m.score[1] += kills[1];
-  if (m.score[0] >= R.target || m.score[1] >= R.target) {
-    // Both reaching the target on the same tick is a draw.
-    m.winner = m.score[0] >= R.target && m.score[1] >= R.target ? (m.score[0] > m.score[1] ? 0 : m.score[1] > m.score[0] ? 1 : DRAW) : m.score[0] >= R.target ? 0 : 1;
+  if (m.score[0] >= target || m.score[1] >= target) {
+    // Both reaching the target on the same tick: the higher score wins, level scores draw.
+    m.winner = m.score[0] > m.score[1] ? 0 : m.score[1] > m.score[0] ? 1 : DRAW;
   } else if (m.playTicks >= secToTicks(R.timeCapSec)) {
     m.winner = m.score[0] > m.score[1] ? 0 : m.score[1] > m.score[0] ? 1 : DRAW;
   }

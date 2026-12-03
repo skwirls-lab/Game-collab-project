@@ -40,6 +40,7 @@ const main = async (): Promise<void> => {
     env,
     name: 'smoke',
     room: '',
+    mode: 'free',
     send: (data) => ws.readyState === WebSocket.OPEN && ws.send(data),
     sampleInput: (tick) => ({ moveX: 0, moveZ: 1, yaw: tick * 0.01, pitch: 0, buttons: 0 }),
   });

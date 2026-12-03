@@ -78,7 +78,7 @@ export class NetClient {
 
   readonly metrics: NetMetrics = { rttMs: 0, snapshots: 0, lastError: 0, errors: [], snaps: 0, inputMargin: 0, bytesIn: 0, bytesOut: 0, starved: 0 };
 
-  private readonly env: SimEnv;
+  private env: SimEnv;
   private readonly sendRaw: (data: Uint8Array) => void;
   private readonly sampleInput: (tick: number) => RawInput;
   private readonly name: string;
@@ -88,6 +88,8 @@ export class NetClient {
   roster: RosterEntry[] = [];
   botLevel = 1;
   onRoster: ((entries: RosterEntry[]) => void) | null = null;
+  /** Called when the server has seated us; `mapId` says which map the room plays on. */
+  onWelcome: ((mapId: string) => void) | null = null;
 
   // Clock: serverTick(now) = now / TICK_MS + offset
   private offset = 0;
@@ -136,6 +138,11 @@ export class NetClient {
     this.mode = opts.mode ?? '';
     this.roomCode = opts.room;
     this.token = opts.token ?? 0;
+  }
+
+  /** Switch to the environment of the map the room turned out to be on. */
+  setEnv(env: SimEnv): void {
+    this.env = env;
   }
 
   /** Send the hello. Call once the transport is open. */
@@ -246,6 +253,7 @@ export class NetClient {
         this.offset = this.offsetTarget = msg.tick - now / TICK_MS;
         this.simTick = Math.floor(this.simClock(now));
         this.nextPingAt = now;
+        this.onWelcome?.(msg.mapId);
         break;
       case Msg.Reject:
         this.state = 'rejected';

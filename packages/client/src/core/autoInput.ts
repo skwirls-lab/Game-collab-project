@@ -1,4 +1,7 @@
-import { Btn, Prng, TUNING, pitchFromDir, yawFromDir, type PlayerState, type PlayerView, type Vec3 } from '@game/shared';
+import {
+  Btn, Prng, TUNING, newPlayerState, newWorld, pitchFromDir, yawFromDir,
+  type Brain, type MatchView, type PlayerState, type PlayerView, type SimEnv, type Vec3,
+} from '@game/shared';
 import type { RawInput } from './netClient';
 
 /**
@@ -63,4 +66,19 @@ export const kitInput = (): ((tick: number, self: PlayerState | null) => RawInpu
   if (phase === 100) buttons |= Btn.Ultimate;
   if (phase > 120) buttons = 0; // let a charge weapon release
   return { moveX: 0, moveZ: 0, yaw: self?.yaw ?? 0, pitch: -0.15, buttons };
+};
+
+/**
+ * Plays the local hero with a bot brain, fed from what the client knows: its own predicted state
+ * and the other players as last drawn. Used by `?autoplay=bot`.
+ */
+export const botInput = (brain: Brain, env: SimEnv): ((self: PlayerState | null, others: PlayerView[], match: MatchView | null) => RawInput) => {
+  const world = newWorld('control');
+  return (self, others, match) => {
+    if (!self) return { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 };
+    if (match) world.match.mode = match.mode;
+    // The brain only reads positions, teams and liveness of the others.
+    world.players = [self, ...others.filter((o) => o.id !== self.id).map((o) => ({ ...newPlayerState(o.id, o.team, o.hero), alive: o.alive, pos: o.pos, yaw: o.yaw, health: o.health }))];
+    return brain.think(world, env, self);
+  };
 };

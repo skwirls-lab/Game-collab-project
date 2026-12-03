@@ -1,22 +1,27 @@
 import * as THREE from 'three';
-import { SLOT_PRIMARY, TUNING, abilityOf, createEnv, runDeterminismScript, testArena, type GameEvent, type Intent, type MapDef, type PlayerState, type SimEnv, type SnapshotMsg, type Vec3 } from '@game/shared';
+import {
+  Cmd, HEROES, SLOT_PRIMARY, TUNING, abilityOf, basicBrain, createEnv, inSpawnRoom, mapById, mapForMode, runDeterminismScript, testArena,
+  type GameEvent, type Intent, type MapDef, type ModeId, type PlayerState, type SimEnv, type SnapshotMsg, type Vec3,
+} from '@game/shared';
 import { Cues } from './audio/cues';
 import type { Params } from './app/params';
-import { hunterInput, kitInput, wanderInput } from './core/autoInput';
+import { botInput, hunterInput, kitInput, wanderInput } from './core/autoInput';
 import { resolveServerUrl } from './core/config';
 import { Connection, type SocketHandlers, type SocketLike } from './core/connection';
 import { NetClient, type RawInput } from './core/netClient';
 import { Input } from './input/input';
 import { buildArena } from './render/arena';
 import { EntityViews } from './render/entities';
+import { ObjectiveView } from './render/objective';
 import { RemotePlayers } from './render/remotePlayers';
 import { Tracers } from './render/tracers';
 import { Hud } from './ui/hud';
+import { MatchUi } from './ui/matchUi';
 import { Effects } from './vfx/effects';
 import { present, presented, type PresentCtx, type PrimitiveUse } from './vfx/hooks';
 import { NetOverlay } from './ui/netOverlay';
 
-const MAPS: Record<string, MapDef> = { [testArena.id]: testArena };
+const BOT_LEVELS: Record<string, number> = { easy: 0, medium: 1, hard: 2, '0': 0, '1': 1, '2': 2 };
 
 const openWebSocket = (url: string) => (h: SocketHandlers): SocketLike => {
   const ws = new WebSocket(url);
@@ -38,7 +43,12 @@ export class Game {
   readonly input: Input;
   readonly conn: Connection;
   readonly net: NetClient;
-  readonly env: SimEnv;
+  env: SimEnv;
+  private arena: THREE.Group;
+  private objective: ObjectiveView;
+  readonly matchUi: MatchUi;
+  private lastAutoCmd = 0;
+  private sentSetup = false;
   readonly overlay: NetOverlay;
   private readonly remotes = new RemotePlayers();
   private readonly tracers = new Tracers();
@@ -50,7 +60,7 @@ export class Game {
   private readonly remoteShots = new Map<number, number>();
   private readonly statusEl: HTMLDivElement;
   private readonly hintEl: HTMLDivElement;
-  private readonly auto: ((tick: number) => RawInput) | null;
+  private auto: ((tick: number) => RawInput) | null;
   frames = 0;
   private fps = 0;
   private fpsFrames = 0;
@@ -70,11 +80,13 @@ export class Game {
     this.scene.add(sun);
     this.camera.rotation.order = 'YXZ';
 
-    // The map is fixed for now; later the Welcome message chooses it.
-    const map = MAPS[testArena.id]!;
+    // Start with the map the requested mode is played on; the Welcome message has the final say.
+    const map = mapForMode((params.mode || 'control') as ModeId);
     this.env = createEnv(map);
+    this.arena = buildArena(map);
+    this.objective = new ObjectiveView(map);
     this.entityViews = new EntityViews(this.env.heroes);
-    this.scene.add(buildArena(map), this.remotes.group, this.tracers.object, this.effects.group, this.entityViews.group);
+    this.scene.add(this.arena, this.objective.group, this.remotes.group, this.tracers.object, this.effects.group, this.entityViews.group);
 
     this.input = new Input(canvas);
     this.statusEl = document.createElement('div');
@@ -105,6 +117,8 @@ export class Game {
     } else if (params.autoplay === 'wander') {
       const wander = wanderInput(seed);
       this.auto = (tick) => wander(tick, this.net.predicted?.pos ?? null);
+    } else if (params.autoplay === 'bot') {
+      this.auto = this.makeBot(seed);
     } else {
       this.auto = null;
     }
@@ -113,12 +127,25 @@ export class Game {
       name: params.name || 'Player',
       room: params.room,
       hero: params.hero,
+      mode: params.mode,
       send: (data) => this.conn.send(data),
       sampleInput: (tick) => (this.auto ? this.auto(tick) : this.input.sample()),
     });
     this.net.onIntent = (it, p) => this.presentIntent(it, p, true);
     this.net.onEvent = (e) => this.onGameEvent(e);
     this.net.onSnapshot = (snap) => this.showRemoteShots(snap);
+    this.net.onWelcome = (mapId) => {
+      const welcomed = mapById(mapId);
+      if (welcomed && welcomed.id !== this.env.map.id) this.setMap(welcomed, seed);
+    };
+    this.matchUi = new MatchUi(ui, {
+      heroes: HEROES,
+      command: (cmd, arg) => this.net.command(cmd, arg),
+      selfId: () => this.net.playerId,
+      canSwap: () => this.canSwap(),
+    });
+    this.net.onRoster = (entries) => this.matchUi.setRoster(entries, this.net.botLevel);
+    this.hud.nameOf = (id) => this.matchUi.nameOf(id);
     this.conn.onOpen = () => {
       this.statusEl.textContent = 'connected';
       this.net.start(performance.now());
@@ -132,12 +159,55 @@ export class Game {
     if (params.debug) this.overlay.toggle();
     this.input.onKey = (code) => {
       if (code === 'F3') this.overlay.toggle();
+      if (code === 'KeyH') this.matchUi.swapOpen = !this.matchUi.swapOpen && this.canSwap();
     };
 
     window.addEventListener('resize', () => this.resize());
     this.resize();
     this.exposeDebugApi();
     requestAnimationFrame((t) => this.frame(t));
+  }
+
+  private makeBot(seed: number): (tick: number) => RawInput {
+    const play = botInput(basicBrain(seed), this.env);
+    return () => play(this.net.predicted, this.net.remotePlayers(performance.now()), this.net.match);
+  }
+
+  /** Rebuild everything that depends on the map. */
+  private setMap(map: MapDef, seed: number): void {
+    this.scene.remove(this.arena, this.objective.group);
+    this.env = createEnv(map);
+    this.arena = buildArena(map);
+    this.objective = new ObjectiveView(map);
+    this.scene.add(this.arena, this.objective.group);
+    this.net.setEnv(this.env);
+    if (this.params.autoplay === 'bot') this.auto = this.makeBot(seed);
+  }
+
+  /** The hero can be changed while dead or in the spawn room, once heroes are in play. */
+  private canSwap(): boolean {
+    const self = this.net.predicted;
+    const m = this.net.match;
+    if (!self || !m || m.phase === 'lobby' || m.phase === 'heroSelect' || m.phase === 'results') return false;
+    return !self.alive || inSpawnRoom(this.env, self);
+  }
+
+  /** One-off requests from the page address, and the clicks an autoplay page makes for itself. */
+  private autoCommands(now: number): void {
+    const m = this.net.match;
+    const me = this.net.roster.find((e) => e.id === this.net.playerId);
+    if (!m || !me || this.net.state !== 'joined') return;
+    if (!this.sentSetup && m.phase === 'lobby') {
+      this.sentSetup = true;
+      if (this.params.team !== null && this.params.team !== me.team) this.net.command(Cmd.Team, this.params.team);
+      const level = BOT_LEVELS[this.params.bots];
+      if (level !== undefined) this.net.command(Cmd.BotLevel, level);
+      if (this.params.short) this.net.command(Cmd.Short, 1);
+    }
+    if (this.params.autoplay === '' || now - this.lastAutoCmd < 500) return;
+    this.lastAutoCmd = now;
+    if (m.phase === 'lobby' && this.sentSetup) this.net.command(Cmd.Start);
+    else if (m.phase === 'heroSelect' && !me.ready) this.net.command(Cmd.Ready, 1);
   }
 
   private resize(): void {
@@ -151,7 +221,10 @@ export class Game {
     this.conn.pump();
     this.net.update(now);
 
-    const pos = this.net.localRenderPos(now);
+    const match = this.net.match;
+    const benched = !!match && (match.phase === 'lobby' || match.phase === 'heroSelect');
+    this.autoCommands(now);
+    const pos = benched ? null : this.net.localRenderPos(now);
     if (pos) {
       this.camera.position.set(pos.x, pos.y + TUNING.eyeHeight, pos.z);
       // Look direction follows the mouse every frame, not only on simulation ticks.
@@ -159,16 +232,26 @@ export class Game {
       const pitch = this.auto ? (this.net.predicted?.pitch ?? 0) : this.input.pitch;
       this.camera.rotation.set(pitch, yaw, 0);
     } else {
-      this.camera.position.set(0, 25, 30);
-      this.camera.lookAt(0, 0, 0);
+      // Nobody to be yet: a slow look over the arena.
+      const c = this.env.map.point.center;
+      const a = now / 9000;
+      this.camera.position.set(c.x + Math.sin(a) * 30, 22, c.z + Math.cos(a) * 30);
+      this.camera.lookAt(c.x, c.y, c.z);
     }
     this.remotes.update(this.net.remotePlayers(now));
     this.tracers.update(now);
     this.effects.update(now);
     this.entityViews.update(this.net.entities(now));
-    const self = this.net.predicted;
+    const self = benched ? null : this.net.predicted;
     this.hud.update(self, self ? this.env.heroes[self.hero]! : null, now);
-    this.hintEl.hidden = this.input.locked || this.params.autoplay !== '';
+    this.objective.update(match, now);
+    this.matchUi.boardHeld = this.input.isDown('Tab');
+    this.matchUi.update(match, self, this.net.roomCode, now);
+    // Panels need the mouse; the game takes it back when they close.
+    const panel = this.matchUi.wantsPointer;
+    if (panel) this.input.releaseLock();
+    this.input.enabled = !panel;
+    this.hintEl.hidden = this.input.locked || this.params.autoplay !== '' || panel || this.net.state !== 'joined';
     if (this.net.state === 'joined' && this.net.roomCode) this.statusEl.textContent = `room ${this.net.roomCode}`;
     if (this.net.state === 'rejected') this.statusEl.textContent = `rejected: ${this.net.rejectReason}`;
 
@@ -207,6 +290,7 @@ export class Game {
   private onGameEvent(e: GameEvent): void {
     const now = performance.now();
     const viewOf = (id: number) => this.net.latest?.players.find((v) => v.id === id);
+    this.matchUi.onEvent(e, now);
     this.hud.onEvent(e, this.net.playerId, now, (hero, slot) => abilityOf(this.env.heroes[hero]!, slot).name, (id) => viewOf(id)?.hero ?? 0);
     switch (e.kind) {
       case 'cast':
@@ -252,7 +336,14 @@ export class Game {
       get state() { return game.net.state; },
       get room() { return game.net.roomCode; },
       get playerId() { return game.net.playerId; },
-      get self() { const p: PlayerState | null = game.net.predicted; return p ? { alive: p.alive, health: p.health, ammo: p.ammo, team: p.team, hero: p.hero, shotSeq: p.shotSeq } : null; },
+      get self() { const p: PlayerState | null = game.net.predicted; return p ? { alive: p.alive, health: p.health, ammo: p.ammo, team: p.team, hero: p.hero, heroId: game.env.heroes[p.hero]?.id, shotSeq: p.shotSeq, cd: [...p.cd], ult: p.ult, inSpawn: inSpawnRoom(game.env, p) } : null; },
+      get match() { return game.net.match ? { ...game.net.match } : null; },
+      get roster() { return game.net.roster.map((e) => ({ ...e })); },
+      get mapId() { return game.env.map.id; },
+      get announced() { return [...game.matchUi.announced]; },
+      get packsShown() { return game.objective.packsShown; },
+      command: (cmd: number, arg = 0) => game.net.command(cmd, arg),
+      Cmd,
       get feed() { return [...game.hud.feed]; },
       get counts() { return { ...game.hud.counts, tracers: game.tracers.count, effects: game.effects.count, entities: game.entityViews.count }; },
       get presented() { return { ...presented }; },
