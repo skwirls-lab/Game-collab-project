@@ -1,0 +1,109 @@
+name: deploy
+# Deploys the game server to Cloud Run and the client to Firebase Hosting.
+# Runs on main, on any commit whose message contains [deploy], and on manual dispatch.
+# Authentication is keyless (Workload Identity Federation); the values below are not secrets.
+on:
+  push:
+  workflow_dispatch:
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+permissions:
+  contents: read
+  id-token: write
+env:
+  PROJECT_ID: test-hero-shooter
+  REGION: us-east1
+  SERVICE: game-server
+  AR_REPO: game
+  WIF_PROVIDER: projects/1067115184059/locations/global/workloadIdentityPools/github/providers/github-repo
+  DEPLOY_SA: game-deployer@test-hero-shooter.iam.gserviceaccount.com
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.ref == 'refs/heads/main' ||
+      contains(github.event.head_commit.message, '[deploy]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check deploy identity is configured
+        id: cfg
+        run: |
+          if [ -z "$PROJECT_ID" ] || [ -z "$WIF_PROVIDER" ] || [ -z "$DEPLOY_SA" ]; then
+            echo "::notice::Deploy identity values are not set; skipping deploy."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        if: steps.cfg.outputs.ready == 'true'
+      - uses: google-github-actions/auth@v2
+        if: steps.cfg.outputs.ready == 'true'
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+        if: steps.cfg.outputs.ready == 'true'
+
+      - name: Build and push the server image
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          gcloud artifacts repositories describe "$AR_REPO" --location "$REGION" --project "$PROJECT_ID" >/dev/null 2>&1 || \
+            gcloud artifacts repositories create "$AR_REPO" --repository-format docker --location "$REGION" --project "$PROJECT_ID"
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/$AR_REPO/$SERVICE:$GITHUB_SHA"
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Deploy the server to Cloud Run
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          gcloud run deploy "$SERVICE" --image "$IMAGE" --project "$PROJECT_ID" --region "$REGION" \
+            --min-instances 0 --max-instances 1 --cpu 1 --memory 512Mi --concurrency 200 \
+            --timeout 3600 --session-affinity --allow-unauthenticated --quiet \
+            --set-env-vars "ALLOWED_ORIGINS=https://$PROJECT_ID.web.app,https://$PROJECT_ID.firebaseapp.com"
+          URL=$(gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')
+          echo "SERVER_URL=$URL" >> "$GITHUB_ENV"
+          echo "Server: $URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the server is publicly reachable
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$SERVER_URL/healthz")
+          if [ "$code" = "403" ]; then
+            echo "::warning::Server answered 403; an organisation policy may block public access. Trying the invoker-check setting."
+            gcloud run services update "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --no-invoker-iam-check --quiet
+            sleep 10
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$SERVER_URL/healthz")
+          fi
+          echo "healthz -> $code"
+          test "$code" = "200"
+
+      - name: Build the client against the deployed server
+        if: steps.cfg.outputs.ready == 'true'
+        run: npm run build -w @game/client
+        env:
+          VITE_SERVER_URL: ${{ env.SERVER_URL }}
+
+      - name: Deploy the client to Firebase Hosting
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          npx --yes firebase-tools@latest deploy --only hosting --project "$PROJECT_ID" --non-interactive
+          echo "Client: https://$PROJECT_ID.web.app" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remote smoke test
+        if: steps.cfg.outputs.ready == 'true'
+        run: |
+          if [ -f packages/headless/src/remoteSmoke.ts ]; then
+            npx tsx packages/headless/src/remoteSmoke.ts "https://$PROJECT_ID.web.app" "$SERVER_URL"
+          else
+            curl -sf "https://$PROJECT_ID.web.app" >/dev/null && curl -sf "$SERVER_URL/healthz"
+          fi

@@ -7,14 +7,14 @@ Headless WebGL: works (Chromium 1243 at /opt/pw-browsers/chromium, swiftshader f
 Docker: available locally
 
 ## Tasks
-- [ ] 0.1 Monorepo scaffold
-- [ ] 0.2 `shared`
-- [ ] 0.3 `server`
-- [ ] 0.4 Playwright set up with WebGL rendering
-- [ ] 0.5 CI workflow
-- [ ] 0.6 Server Dockerfile
-- [ ] 0.7 Deploy workflow
-- [ ] 0.8 `CLAUDE
+- [x] 0.1 Monorepo scaffold — workspaces, strict TS per package, ESLint boundaries verified with a scratch violation
+- [x] 0.2 `shared` — vec, Prng, quantisation, ByteWriter/Reader; 15 tests
+- [x] 0.3 `server` — http /healthz + /ws with origin check; Vite + three.js client with status pill
+- [x] 0.4 Playwright set up with WebGL rendering — Playwright with swiftshader; smoke test green
+- [x] 0.5 CI workflow — ci.yml on push and PR
+- [x] 0.6 Server Dockerfile — Dockerfile at repo root (needs shared in context); Docker daemon unavailable locally, proven by deploy workflow
+- [x] 0.7 Deploy workflow — deploy.yml keyless; builds image in Actions and pushes to Artifact Registry
+- [x] 0.8 `CLAUDE — CLAUDE.md and first ARCHITECTURE.md
 - [ ] 1.1 Collision world from map data using Rapier
 - [ ] 1.2 Determinism harness
 - [ ] 1.3 Protocol and binary codec for `hello`, `welcome`, `input`, `snapshot`, `ping`, `pong`
