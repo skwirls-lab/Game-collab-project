@@ -9,7 +9,7 @@ None of these values is secret. They come from the setup commands in `INSTRUCTIO
 | Input | Value | If blank |
 |---|---|---|
 | Firebase / Google Cloud project ID | `test-hero-shooter` | deploy steps are skipped and reported |
-| Server region (nearest the players, for example `us-central1`, `us-east1`, `us-west1`, `europe-west1`) | | `us-central1` |
+| Server region (nearest the players, for example `us-central1`, `us-east1`, `us-west1`, `europe-west1`) | `us-east1` | `us-central1` |
 | Workload identity provider (`projects/…/providers/github-repo`) | `projects/1067115184059/locations/global/workloadIdentityPools/github/providers/github-repo` | deploy steps are skipped and reported |
 | Deploy service account (`game-deployer@….iam.gserviceaccount.com`) | `game-deployer@test-hero-shooter.iam.gserviceaccount.com` | deploy steps are skipped and reported |
 | Budget alerts at $1 and $5 created? (yes/no) | | reminder is repeated in the final report |
