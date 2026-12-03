@@ -90,7 +90,7 @@ export type Primitive =
       /** Heal and damage amounts are per second; statuses are held while inside. */
       effects: Effect[];
     }
-  | { kind: 'mine'; armTime: number; triggerRadius: number; lifetime: number; maxActive: number; effects: Effect[] }
+  | { kind: 'mine'; /** How far away it can be placed (m). */ range: number; armTime: number; triggerRadius: number; lifetime: number; maxActive: number; effects: Effect[] }
   | { kind: 'selfBuff'; effects: Effect[] }
   /** Targets the ally under the crosshair within range, else self. */
   | { kind: 'allyBuff'; range: number; effects: Effect[] }

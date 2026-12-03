@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { DecodeError } from '../math/bytes';
 import { Prng } from '../math/prng';
+import type { GameEvent } from '../sim/events';
 import { newPlayerState, type InputCmd } from '../sim/types';
 import {
   decodeClientMsg, decodeServerMsg, encodeHello, encodeInput, encodePing, encodePong, encodeReject,
-  encodeSnapshot, encodeWelcome, Msg, quantizeInput, viewOf, type SnapshotMsg,
+  encodeSnapshot, encodeWelcome, MAX_EVENTS_PER_SNAPSHOT, Msg, quantizeInput, viewOf, type EntityView, type SnapshotMsg,
 } from './protocol';
 
 const cmd = (tick: number, over: Partial<InputCmd> = {}): InputCmd =>
@@ -54,7 +55,7 @@ describe('protocol round trips', () => {
     p.castSlot = 2;
     p.castTicks = 30;
     p.shotSeq = 70000;
-    const snap: Omit<SnapshotMsg, 'type'> = { tick: 5000, inputMargin: 2, self: p, players: [viewOf(p, 1000, 0)] };
+    const snap: Omit<SnapshotMsg, 'type'> = { tick: 5000, inputMargin: 2, self: p, players: [viewOf(p, 1000, 0)], entities: [], eventBase: 0, events: [] };
     const out = decodeServerMsg(encodeSnapshot(snap)) as SnapshotMsg;
     expect(out.tick).toBe(5000);
     expect(out.inputMargin).toBe(2);
@@ -80,8 +81,39 @@ describe('protocol round trips', () => {
 
   it('a full 3v3 snapshot stays small', () => {
     const players = Array.from({ length: 6 }, (_, i) => newPlayerState(i, i % 2));
-    const bytes = encodeSnapshot({ tick: 1, inputMargin: 0, self: players[0]!, players: players.map((p) => viewOf(p, 1000, 0)) });
+    const bytes = encodeSnapshot({ tick: 1, inputMargin: 0, self: players[0]!, players: players.map((p) => viewOf(p, 1000, 0)), entities: [], eventBase: 0, events: [] });
     expect(bytes.byteLength).toBeLessThan(260);
+  });
+});
+
+const ENT: EntityView = { id: 513, kind: 'projectile', team: 1, owner: 5, hero: 6, slot: 3, prim: 2, pos: { x: 1.25, y: 2.5, z: -3.75 }, vel: { x: 45, y: -12.5, z: 0.5 }, yaw: 1, ttl: 90, hp: 480 };
+const EVENTS: GameEvent[] = [
+  { kind: 'hit', attacker: 1, victim: 4, amount: 36.5, crit: true, killed: false, pos: { x: 1, y: 2, z: 3 } },
+  { kind: 'heal', healer: 2, target: 0, amount: 50 },
+  { kind: 'kill', killer: 1, victim: 4, slot: 3 },
+  { kind: 'cast', player: 5, slot: 2 },
+  { kind: 'explode', pos: { x: -4, y: 0.5, z: 9 }, hero: 3, slot: 1, team: 1 },
+  { kind: 'land', player: 0, slot: 0 },
+  { kind: 'respawn', player: 3 },
+  { kind: 'pickup', player: 2, pack: 1 },
+  { kind: 'announce', code: 'overtime', team: -1 },
+  { kind: 'barrierHit', entity: 700, pos: { x: 0, y: 1, z: 0 }, broke: true },
+];
+
+describe('entities and events on the wire', () => {
+  it('every event kind and an entity survive a round trip', () => {
+    const out = decodeServerMsg(encodeSnapshot({ tick: 3, inputMargin: 0, self: null, players: [], entities: [ENT], eventBase: 41, events: EVENTS })) as SnapshotMsg;
+    expect(out.eventBase).toBe(41);
+    expect(out.events).toEqual(EVENTS);
+    const e = out.entities[0]!;
+    expect({ ...e, yaw: 0 }).toEqual({ ...ENT, yaw: 0 });
+    expect(e.yaw).toBeCloseTo(1, 3);
+  });
+
+  it('carries at most the per-snapshot limit of events', () => {
+    const many = Array.from({ length: 60 }, (): GameEvent => ({ kind: 'respawn', player: 1 }));
+    const out = decodeServerMsg(encodeSnapshot({ tick: 3, inputMargin: 0, self: null, players: [], entities: [], eventBase: 1, events: many })) as SnapshotMsg;
+    expect(out.events.length).toBe(MAX_EVENTS_PER_SNAPSHOT);
   });
 });
 
@@ -103,7 +135,7 @@ describe('protocol rejects malformed data', () => {
       encodeHello({ name: 'x', room: 'ABCD', token: 1 }),
       encodeInput([cmd(50), cmd(49)], 3),
       encodePing(5),
-      encodeSnapshot({ tick: 9, inputMargin: 1, self: newPlayerState(0, 0), players: [viewOf(newPlayerState(1, 1), 100, 0)] }),
+      encodeSnapshot({ tick: 9, inputMargin: 1, self: newPlayerState(0, 0), players: [viewOf(newPlayerState(1, 1), 100, 0)], entities: [ENT], eventBase: 7, events: EVENTS }),
       encodePong(1, 2),
     ];
     let decoded = 0;

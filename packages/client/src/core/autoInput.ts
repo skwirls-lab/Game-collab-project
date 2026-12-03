@@ -1,4 +1,4 @@
-import { Btn, Prng, type Vec3 } from '@game/shared';
+import { Btn, Prng, TUNING, pitchFromDir, yawFromDir, type PlayerState, type PlayerView, type Vec3 } from '@game/shared';
 import type { RawInput } from './netClient';
 
 /**
@@ -25,5 +25,31 @@ export const wanderInput = (seed: number, opts: { jump?: boolean; arenaRadius?: 
     if (pos && Math.hypot(pos.x, pos.z) > radius) yaw = Math.atan2(pos.x, pos.z);
     const jump = opts.jump !== false && rng.next() < 0.02;
     return { moveX, moveZ, yaw, pitch: Math.sin(tick / 50) * 0.5, buttons: jump ? Btn.Jump : 0 };
+  };
+};
+
+/**
+ * A simple hunter: walks at the nearest living enemy it can see drawn, aims at the chest and holds fire.
+ * Used by `?autoplay=duel` and browser tests until real bots exist.
+ */
+export const hunterInput = (seed: number): ((tick: number, self: PlayerState | null, others: PlayerView[]) => RawInput) => {
+  const wander = wanderInput(seed, { jump: false });
+  return (tick, self, others) => {
+    if (!self || !self.alive) return { moveX: 0, moveZ: 0, yaw: self?.yaw ?? 0, pitch: 0, buttons: 0 };
+    let best: PlayerView | null = null;
+    let bestD = Infinity;
+    for (const o of others) {
+      if (!o.alive || o.team === self.team) continue;
+      const d = Math.hypot(o.pos.x - self.pos.x, o.pos.z - self.pos.z);
+      if (d < bestD) {
+        bestD = d;
+        best = o;
+      }
+    }
+    if (!best) return wander(tick, self.pos);
+    const d = { x: best.pos.x - self.pos.x, y: best.pos.y + 1.0 - (self.pos.y + TUNING.eyeHeight), z: best.pos.z - self.pos.z };
+    // Strafe from side to side so obstacles between the two get walked around.
+    const strafe = Math.floor(tick / 75) % 2 === 0 ? 1 : -1;
+    return { moveX: strafe, moveZ: bestD > 9 ? 1 : 0, yaw: yawFromDir(d.x, d.z), pitch: pitchFromDir(d), buttons: Btn.Primary };
   };
 };

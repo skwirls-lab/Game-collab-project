@@ -1,8 +1,8 @@
 import { wanderInput as coreWander } from '@game/client/core/autoInput';
 import { LagQueue, type LagSettings } from '@game/client/core/lagSim';
 import { NetClient, type RawInput } from '@game/client/core/netClient';
-import { Room, type Conn } from '@game/server';
-import { Prng, TICK_MS, createEnv, type MapDef, type PlayerView, type SimEnv, type Vec3 } from '@game/shared';
+import { Room, type Conn, type RoomOptions } from '@game/server';
+import { Prng, TICK_MS, TUNING, createEnv, pitchFromDir, yawFromDir, type MapDef, type PlayerState, type PlayerView, type SimEnv, type Vec3 } from '@game/shared';
 
 export interface SimClientOptions {
   name?: string;
@@ -73,6 +73,24 @@ export class SimClient {
   remote(id: number): PlayerView | undefined {
     return this.net.remotePlayers(this.localNow()).find((p) => p.id === id);
   }
+  /** This client's player on the server. */
+  get server(): PlayerState {
+    return this.harness.room.world.players.find((p) => p.id === this.conn!.playerId)!;
+  }
+  /** Move this client's player on the server (the client corrects itself from the next snapshot). */
+  place(x: number, z: number, yaw = 0, y = 0): void {
+    const p = this.server;
+    p.pos = { x, y, z };
+    p.vel = { x: 0, y: 0, z: 0 };
+    p.yaw = yaw;
+    p.statuses = [];
+  }
+  /** Yaw and pitch from this client's predicted eye to a point. */
+  aimAngles(target: Vec3): { yaw: number; pitch: number } {
+    const me = this.net.predicted?.pos ?? this.server.pos;
+    const d = { x: target.x - me.x, y: target.y - (me.y + TUNING.eyeHeight), z: target.z - me.z };
+    return { yaw: yawFromDir(d.x, d.z), pitch: pitchFromDir(d) };
+  }
 }
 
 /**
@@ -88,10 +106,10 @@ export class Harness {
   /** Called after each server tick. */
   onServerTick: ((room: Room) => void) | null = null;
 
-  constructor(map: MapDef, env?: SimEnv) {
+  constructor(map: MapDef, env?: SimEnv, roomOpts: Partial<RoomOptions> = {}) {
     this.env = env ?? createEnv(map);
     let token = 1;
-    this.room = new Room({ code: 'TEST', env: this.env, now: () => this.timeMs, randomToken: () => token++ });
+    this.room = new Room({ code: 'TEST', env: this.env, now: () => this.timeMs, randomToken: () => token++, ...roomOpts });
   }
 
   addClient(opts: SimClientOptions = {}): SimClient {

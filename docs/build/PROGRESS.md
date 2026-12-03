@@ -1,5 +1,5 @@
 # Build progress
-Current phase: 1   Last gate passed: none   Updated: 2026-12-03
+Current phase: 3   Last gate passed: G2   Updated: 2026-12-03
 
 ## Inputs
 Project ID: present (test-hero-shooter)   Deploy identity: present (keyless, probe verified)   Region: us-east1
@@ -23,12 +23,12 @@ Docker: available locally
 - [x] 1.6 `headless` — virtual-time Harness with datagram and ordered link models; 13 netcode tests
 - [x] 1.7 Lag simulator in the client connection — LagQueue in Connection, F3 overlay with lag controls, URL params
 - [x] 1.8 Browser client renders the test arena, a capsule for each remote player and a first-person — two-page browser test passes; capsule remotes, first-person camera
-- [ ] 1.9 First deployment, plus a remote smoke script
-- [ ] 2.1 Health, damage pipeline, death, respawn timer, spawn points
-- [ ] 2.2 Hitbox history and rewind
-- [ ] 2.3 `hitscan` with spread, falloff, critical hits, ammo and reload
-- [ ] 2.4 Client fire prediction
-- [ ] 2.5 Lag compensation test suite
+- [x] 1.9 First deployment, plus a remote smoke script — deploy workflow green for 2f45bf5 including the remote smoke step; live at https://test-hero-shooter.web.app
+- [x] 2.1 Health, damage pipeline, death, respawn timer, spawn points — `sim/combat.ts`; 20 tests covering each multiplier, ordering, bonus health, friendly fire, respawn, ultimate charge
+- [x] 2.2 Hitbox history and rewind — `sim/history.ts` rewinds to what the client drew (interpolating between snapshot ticks); ray/capsule/sphere tests
+- [x] 2.3 `hitscan` with spread, falloff, critical hits, ammo and reload — seeded spread shared by client and server; events ride in snapshots until acknowledged (exactly-once test under 5% loss)
+- [x] 2.4 Client fire prediction — predicted tracers and ammo, hit marker, health, elimination feed, respawn timer; browser duel test
+- [x] 2.5 Lag compensation test suite — 8 tests: 100 ms, control, 200 ms, 600 ms clamp, head hits, cover fairness (honest shooter and aimbot)
 - [ ] 3.1 `HeroDef` and `AbilityDef` types, hero registry, cooldowns, cast times, targeting modes
 - [ ] 3.2 Status system and effects
 - [ ] 3.3 Entity system
@@ -84,7 +84,9 @@ Docker: available locally
 - [ ] 9.9 Fold `docs/build/` into `docs/HANDOVER
 
 ## Gates
-(none yet)
+- G0 passed 2026-12-03: verify green locally and in CI, fresh clone builds.
+- G1 passed 2026-12-03 (hard): netcode suite green; two-browser test green; deployed build passes the remote smoke.
+- G2 passed 2026-12-03 (hard): lag compensation suite green; scripted duel plays in the browser.
 
 ## Known issues
 (none)

@@ -10,7 +10,8 @@ export interface Params {
   jitter: number;
   loss: number;
   debug: boolean;
-  autoplay: boolean;
+  /** '' (off), 'wander' or 'duel'. `autoplay=1` means wander. */
+  autoplay: '' | 'wander' | 'duel';
   range: boolean;
   shot: string;
   determinism: boolean;
@@ -37,7 +38,7 @@ export const parseParams = (search: string): Params => {
     jitter: num('jitter'),
     loss: Math.min(50, num('loss')),
     debug: q.get('debug') === '1',
-    autoplay: q.get('autoplay') === '1',
+    autoplay: q.get('autoplay') === 'duel' ? 'duel' : q.get('autoplay') === '1' || q.get('autoplay') === 'wander' ? 'wander' : '',
     range: q.get('range') === '1',
     shot: q.get('shot') ?? '',
     determinism: q.get('determinism') === '1',

@@ -1,7 +1,7 @@
 import {
-  DecodeError, MAX_PLAYERS, Msg, SNAPSHOT_INTERVAL, TICK_MS, decodeClientMsg, emptyInput, encodePong, encodeSnapshot,
-  encodeWelcome, findPlayer, newPlayerState, newWorld, repeatInput, stepWorld, viewOf,
-  type InputCmd, type InputMsg, type MapDef, type PlayerState, type SimEnv, type WorldState,
+  DecodeError, HitboxHistory, MAX_PLAYERS, Msg, SNAPSHOT_INTERVAL, TICK_MS, decodeClientMsg, emptyInput, encodePong, encodeSnapshot,
+  encodeWelcome, findPlayer, newPlayerState, newWorld, repeatInput, secToTicks, spawnPlayer, stepWorld, viewOf,
+  type GameEvent, type InputCmd, type InputMsg, type MapDef, type SimEnv, type WorldState,
 } from '@game/shared';
 
 /** One client's connection, as the room sees it. Works for WebSockets and for the in-process test harness. */
@@ -14,6 +14,8 @@ const INPUT_RING = 64;
 /** Inputs further ahead of the server than this are ignored. */
 const MAX_INPUT_LEAD = 32;
 const NO_MARGIN = 127;
+/** Unacknowledged events kept per connection; beyond this the oldest are dropped. */
+const MAX_PENDING_EVENTS = 256;
 
 export interface ConnStats {
   /** Inputs that arrived after their tick had been simulated. */
@@ -29,6 +31,9 @@ export class Conn {
   missingRun = 0;
   marginMin = NO_MARGIN;
   ackEvent = 0;
+  /** Events not yet acknowledged, oldest first. The first has id `eventBase`. */
+  events: GameEvent[] = [];
+  eventBase = 1;
   readonly stats: ConnStats = { late: 0, missing: 0, received: 0 };
   /** Message counter for flood protection. */
   msgCount = 0;
@@ -50,6 +55,10 @@ export interface RoomOptions {
   now: () => number;
   /** Source of reconnect tokens. */
   randomToken: () => number;
+  /** Judge shots against what the shooter saw. On by default; tests turn it off to prove it matters. */
+  lagCompensation?: boolean;
+  /** Hero index given to joining players until hero select exists. */
+  defaultHero?: number;
 }
 
 /** One match's authoritative simulation and its connected players. */
@@ -61,6 +70,11 @@ export class Room {
   private readonly now: () => number;
   private readonly randomToken: () => number;
   private lastStepAt: number;
+  readonly history = new HitboxHistory();
+  lagCompensation: boolean;
+  defaultHero: number;
+  /** Called with each tick's events before they are queued for clients. */
+  onEvents: ((events: readonly GameEvent[]) => void) | null = null;
   /** Total bytes sent, for bandwidth measurements. */
   bytesSent = 0;
 
@@ -70,6 +84,8 @@ export class Room {
     this.now = opts.now;
     this.randomToken = opts.randomToken;
     this.lastStepAt = this.now();
+    this.lagCompensation = opts.lagCompensation ?? true;
+    this.defaultHero = opts.defaultHero ?? 0;
   }
 
   get map(): MapDef {
@@ -101,8 +117,8 @@ export class Room {
     const counts = [0, 0];
     for (const p of this.world.players) counts[p.team]!++;
     const team = counts[0]! <= counts[1]! ? 0 : 1;
-    const player = newPlayerState(id, team, 0);
-    this.placeAtSpawn(player);
+    const player = newPlayerState(id, team, this.defaultHero);
+    spawnPlayer({ w: this.world, env: this.env, rewind: null }, player);
     this.world.players.push(player);
     this.world.players.sort((a, b) => a.id - b.id);
 
@@ -117,16 +133,6 @@ export class Room {
     if (this.conns.get(conn.playerId) !== conn) return;
     this.conns.delete(conn.playerId);
     this.world.players = this.world.players.filter((p) => p.id !== conn.playerId);
-  }
-
-  private placeAtSpawn(p: PlayerState): void {
-    const spawns = this.map.spawns.filter((s) => s.team === p.team);
-    const s = spawns[Math.floor(p.id / 2) % spawns.length]!;
-    p.pos = { ...s.pos };
-    p.vel = { x: 0, y: 0, z: 0 };
-    p.yaw = s.yaw;
-    p.pitch = 0;
-    p.grounded = false;
   }
 
   /** Handle one message from a client. Malformed or abusive input closes the connection. */
@@ -162,7 +168,14 @@ export class Room {
     const newest = msg.inputs[0]!.tick;
     const margin = Math.max(-126, Math.min(126, newest - tick));
     if (margin < conn.marginMin) conn.marginMin = margin;
-    if (msg.ackEvent > conn.ackEvent) conn.ackEvent = msg.ackEvent;
+    if (msg.ackEvent > conn.ackEvent) {
+      conn.ackEvent = msg.ackEvent;
+      const drop = Math.min(conn.events.length, msg.ackEvent - conn.eventBase + 1);
+      if (drop > 0) {
+        conn.events.splice(0, drop);
+        conn.eventBase += drop;
+      }
+    }
     for (const c of msg.inputs) {
       if (c.tick <= tick) {
         if (c === msg.inputs[0]) conn.stats.late++;
@@ -196,7 +209,24 @@ export class Room {
   /** Advance the room by exactly one tick and send snapshots when due. */
   step(): void {
     this.lastStepAt = this.now();
-    stepWorld(this.world, this.env, (id, tick) => this.inputFor(id, tick));
+    const w = this.world;
+    stepWorld(w, this.env, (id, tick) => this.inputFor(id, tick), this.lagCompensation ? this.history.rewinder(w.tick + 1) : null);
+    this.history.record(w);
+    if (w.events.length > 0) {
+      this.onEvents?.(w.events);
+      for (const conn of this.conns.values()) {
+        for (const e of w.events) {
+          if (e.to && !e.to.includes(conn.playerId)) continue;
+          conn.events.push(e);
+        }
+        const over = conn.events.length - MAX_PENDING_EVENTS;
+        if (over > 0) {
+          conn.events.splice(0, over);
+          conn.eventBase += over;
+        }
+      }
+      w.events.length = 0;
+    }
     if (this.world.tick % SNAPSHOT_INTERVAL === 0) this.broadcastSnapshot();
   }
 
@@ -204,11 +234,11 @@ export class Room {
     const heroes = this.env.heroes;
     const views = this.world.players.map((p) => {
       const h = heroes[p.hero]!;
-      return viewOf(p, h.ultimate.chargeCost, 0);
+      return viewOf(p, h.ultimate.chargeCost, h.primary.charge ? secToTicks(h.primary.charge.maxTime) : 0);
     });
     for (const conn of this.conns.values()) {
       const self = findPlayer(this.world, conn.playerId) ?? null;
-      this.send(conn, encodeSnapshot({ tick: this.world.tick, inputMargin: conn.marginMin, self, players: views }));
+      this.send(conn, encodeSnapshot({ tick: this.world.tick, inputMargin: conn.marginMin, self, players: views, entities: this.world.entities, eventBase: conn.eventBase, events: conn.events }));
       conn.marginMin = NO_MARGIN;
     }
   }

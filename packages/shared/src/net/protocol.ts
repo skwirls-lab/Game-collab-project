@@ -1,7 +1,9 @@
 import { INPUT_REDUNDANCY, MAX_PLAYERS, PROTOCOL_VERSION } from '../constants';
 import { ByteReader, ByteWriter, DecodeError } from '../math/bytes';
 import { dequantAngle, dequantPos, dequantVel, quantAngle, quantPos, quantVel } from '../math/quant';
+import { ANNOUNCE_CODES, EVENT_KINDS, type GameEvent } from '../sim/events';
 import { STATUS_TYPES, type InputCmd, type PlayerState, type StatusInst } from '../sim/types';
+import { ENTITY_KINDS, type Entity, type EntityKind } from '../sim/world';
 
 // ---------------------------------------------------------------------------------------------
 // Message types. The first byte of every message is its type.
@@ -85,6 +87,26 @@ export interface PlayerView {
   charge: number;
 }
 
+/** What clients are told about an ability-made object. */
+export interface EntityView {
+  id: number;
+  kind: EntityKind;
+  team: number;
+  owner: number;
+  hero: number;
+  slot: number;
+  prim: number;
+  pos: { x: number; y: number; z: number };
+  vel: { x: number; y: number; z: number };
+  yaw: number;
+  ttl: number;
+  hp: number;
+}
+
+/** Most events one snapshot carries; the rest wait for the next. */
+export const MAX_EVENTS_PER_SNAPSHOT = 24;
+export const MAX_ENTITIES = 64;
+
 export interface SnapshotMsg {
   type: typeof Msg.Snapshot;
   tick: number;
@@ -93,6 +115,13 @@ export interface SnapshotMsg {
   /** Full-precision state of the receiving player, for prediction. Null when spectating. */
   self: PlayerState | null;
   players: PlayerView[];
+  entities: EntityView[];
+  /**
+   * Events the receiving client has not yet acknowledged, oldest first, with consecutive ids
+   * starting at `eventBase`. They are resent in every snapshot until acknowledged.
+   */
+  eventBase: number;
+  events: GameEvent[];
 }
 
 export type ClientMsg = HelloMsg | InputMsg | PingMsg;
@@ -202,12 +231,73 @@ const writeView = (v: PlayerView): void => {
   w.u8(v.ultPct).u16(v.statusMask).u8(v.shotSeq).u8(v.charge);
 };
 
-export const encodeSnapshot = (m: Omit<SnapshotMsg, 'type'>): Uint8Array => {
+const u16c = (v: number): number => (v < 0 ? 0 : v > 65535 ? 65535 : Math.round(v));
+const writePos = (p: { x: number; y: number; z: number }): void => {
+  w.u16(quantPos(p.x)).u16(quantPos(p.y)).u16(quantPos(p.z));
+};
+/** Entity velocities: 2 cm/s steps in 16 bits. */
+const EVEL = 50;
+const i16c = (v: number): number => (v < -32767 ? -32767 : v > 32767 ? 32767 : Math.round(v));
+
+const writeEntity = (e: EntityView | Entity): void => {
+  w.u16(e.id).u8(ENTITY_KINDS.indexOf(e.kind) | (e.team << 3) | (e.slot << 4)).u8(e.owner | (e.hero << 3)).u8(e.prim);
+  writePos(e.pos);
+  w.i16(i16c(e.vel.x * EVEL)).i16(i16c(e.vel.y * EVEL)).i16(i16c(e.vel.z * EVEL));
+  w.u16(quantAngle(e.yaw)).u16(u16c(e.ttl)).u16(u16c(e.hp));
+};
+
+const writeEvent = (e: GameEvent): void => {
+  w.u8(EVENT_KINDS.indexOf(e.kind));
+  switch (e.kind) {
+    case 'hit':
+      w.u8(e.attacker).u8(e.victim).u16(u16c(e.amount * 10)).u8((e.crit ? 1 : 0) | (e.killed ? 2 : 0));
+      writePos(e.pos);
+      break;
+    case 'heal':
+      w.u8(e.healer).u8(e.target).u16(u16c(e.amount * 10));
+      break;
+    case 'kill':
+      w.u8(e.killer).u8(e.victim).u8(e.slot);
+      break;
+    case 'cast':
+    case 'land':
+      w.u8(e.player).u8(e.slot);
+      break;
+    case 'explode':
+      writePos(e.pos);
+      w.u8(e.hero).u8(e.slot | (e.team << 4));
+      break;
+    case 'respawn':
+      w.u8(e.player);
+      break;
+    case 'pickup':
+      w.u8(e.player).u8(e.pack);
+      break;
+    case 'announce':
+      w.u8(ANNOUNCE_CODES.indexOf(e.code)).u8(e.team & 0xff);
+      break;
+    case 'barrierHit':
+      w.u16(e.entity).u8(e.broke ? 1 : 0);
+      writePos(e.pos);
+      break;
+  }
+};
+
+export const encodeSnapshot = (m: Omit<SnapshotMsg, 'type' | 'entities'> & { entities: readonly (EntityView | Entity)[] }): Uint8Array => {
   w.reset().u8(Msg.Snapshot).u32(m.tick).i8(Math.max(-127, Math.min(127, m.inputMargin)));
   w.u8(m.self ? 1 : 0);
   if (m.self) writeSelf(m.self);
   w.u8(m.players.length);
   for (const v of m.players) writeView(v);
+  const ne = Math.min(m.entities.length, MAX_ENTITIES);
+  w.u8(ne);
+  for (let i = 0; i < ne; i++) writeEntity(m.entities[i]!);
+  const nv = Math.min(m.events.length, MAX_EVENTS_PER_SNAPSHOT);
+  w.u8(nv);
+  if (nv > 0) {
+    w.u32(m.eventBase);
+    for (let i = 0; i < nv; i++) writeEvent(m.events[i]!);
+  }
   return w.finish();
 };
 
@@ -291,6 +381,63 @@ const readView = (r: ByteReader): PlayerView => {
   };
 };
 
+const readPos = (r: ByteReader): { x: number; y: number; z: number } => ({ x: dequantPos(r.u16()), y: dequantPos(r.u16()), z: dequantPos(r.u16()) });
+
+const readEntity = (r: ByteReader): EntityView => {
+  const id = r.u16();
+  const a = r.u8();
+  const b = r.u8();
+  const kind = ENTITY_KINDS[a & 7];
+  if (!kind) throw new DecodeError('bad entity kind');
+  const prim = r.u8();
+  const pos = readPos(r);
+  const vel = { x: r.i16() / EVEL, y: r.i16() / EVEL, z: r.i16() / EVEL };
+  return { id, kind, team: (a >> 3) & 1, slot: (a >> 4) & 3, owner: b & 7, hero: b >> 3, prim, pos, vel, yaw: dequantAngle(r.u16()), ttl: r.u16(), hp: r.u16() };
+};
+
+const readEvent = (r: ByteReader): GameEvent => {
+  const kind = EVENT_KINDS[r.u8()];
+  switch (kind) {
+    case 'hit': {
+      const attacker = r.u8();
+      const victim = r.u8();
+      const amount = r.u16() / 10;
+      const f = r.u8();
+      return { kind, attacker, victim, amount, crit: (f & 1) !== 0, killed: (f & 2) !== 0, pos: readPos(r) };
+    }
+    case 'heal':
+      return { kind, healer: r.u8(), target: r.u8(), amount: r.u16() / 10 };
+    case 'kill':
+      return { kind, killer: r.u8(), victim: r.u8(), slot: r.u8() };
+    case 'cast':
+    case 'land':
+      return { kind, player: r.u8(), slot: r.u8() };
+    case 'explode': {
+      const pos = readPos(r);
+      const hero = r.u8();
+      const b = r.u8();
+      return { kind, pos, hero, slot: b & 0x0f, team: b >> 4 };
+    }
+    case 'respawn':
+      return { kind, player: r.u8() };
+    case 'pickup':
+      return { kind, player: r.u8(), pack: r.u8() };
+    case 'announce': {
+      const code = ANNOUNCE_CODES[r.u8()];
+      if (!code) throw new DecodeError('bad announce code');
+      const t = r.u8();
+      return { kind, code, team: t === 255 ? -1 : t };
+    }
+    case 'barrierHit': {
+      const entity = r.u16();
+      const broke = r.u8() !== 0;
+      return { kind, entity, broke, pos: readPos(r) };
+    }
+    default:
+      throw new DecodeError('bad event kind');
+  }
+};
+
 export const decodeClientMsg = (data: Uint8Array): ClientMsg => {
   const r = new ByteReader(data);
   const type = r.u8();
@@ -343,7 +490,19 @@ export const decodeServerMsg = (data: Uint8Array): ServerMsg => {
       if (n > MAX_PLAYERS) throw new DecodeError('too many players');
       const players: PlayerView[] = [];
       for (let i = 0; i < n; i++) players.push(readView(r));
-      return { type, tick, inputMargin, self, players };
+      const ne = r.u8();
+      if (ne > MAX_ENTITIES) throw new DecodeError('too many entities');
+      const entities: EntityView[] = [];
+      for (let i = 0; i < ne; i++) entities.push(readEntity(r));
+      const nv = r.u8();
+      if (nv > MAX_EVENTS_PER_SNAPSHOT) throw new DecodeError('too many events');
+      const events: GameEvent[] = [];
+      let eventBase = 0;
+      if (nv > 0) {
+        eventBase = r.u32();
+        for (let i = 0; i < nv; i++) events.push(readEvent(r));
+      }
+      return { type, tick, inputMargin, self, players, entities, eventBase, events };
     }
     default:
       throw new DecodeError(`unknown server message type ${type}`);

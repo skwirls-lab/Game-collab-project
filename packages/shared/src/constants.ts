@@ -8,7 +8,12 @@ export const SNAPSHOT_INTERVAL = 2;
 export const INTERP_DELAY_TICKS = 6; // 100 ms
 /** Hitbox history kept by the server, and the maximum rewind allowed. */
 export const LAGCOMP_HISTORY_TICKS = 60; // 1 s
-export const LAGCOMP_MAX_REWIND_TICKS = 15; // 250 ms
+/**
+ * A shot is judged against where its target was drawn on the shooter's screen. That is behind the
+ * server by the interpolation delay (100 ms) plus the round trip plus the input lead, so the limit
+ * has to cover all three: 400 ms allows a 200 ms round trip with room to spare.
+ */
+export const LAGCOMP_MAX_REWIND_TICKS = 24; // 400 ms
 /** Each input packet carries the newest input plus this many previous ones. */
 export const INPUT_REDUNDANCY = 3;
 /** The server keeps inputs for at most this many future ticks. */

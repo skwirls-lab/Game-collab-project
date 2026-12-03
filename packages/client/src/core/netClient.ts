@@ -1,7 +1,7 @@
 import {
   DecodeError, INPUT_MARGIN_TARGET, INPUT_REDUNDANCY, INTERP_DELAY_TICKS, Msg, TICK_MS, clonePlayerState, decodeServerMsg,
   encodeHello, encodeInput, encodePing, lerp, lerpAngle, quantizeInput, repeatInput, stepPlayer,
-  type InputCmd, type PlayerState, type PlayerView, type ServerMsg, type SimEnv, type SnapshotMsg, type Vec3,
+  type EntityView, type GameEvent, type InputCmd, type Intent, type PlayerState, type PlayerView, type ServerMsg, type SimEnv, type SnapshotMsg, type Vec3,
 } from '@game/shared';
 
 /** What the embedding (browser input, a bot, a test script) supplies each simulation tick. */
@@ -93,6 +93,7 @@ export class NetClient {
   private leadAdapt = 0;
   private marginWindow: number[] = [];
   private lastAdaptAt = 0;
+  private adaptFrom = 0;
   private lastNow = 0;
 
   private readonly inputs: (InputCmd | undefined)[] = new Array(HISTORY);
@@ -104,6 +105,13 @@ export class NetClient {
   private readonly prevPos: Vec3 = { x: 0, y: 0, z: 0 };
   /** Visual offset that hides small corrections; decays to zero. */
   private readonly smooth: Vec3 = { x: 0, y: 0, z: 0 };
+  private lastEventId = 0;
+  /** Ticks whose intents have already been reported, so replays during reconciliation stay silent. */
+  private intentTick = 0;
+  /** Called once for each server event, in order. */
+  onEvent: ((e: GameEvent) => void) | null = null;
+  /** Called once when the local player's own step fires a weapon, casts or lands (predicted, for instant feedback). */
+  onIntent: ((it: Intent, p: PlayerState) => void) | null = null;
   /** Called for every snapshot after it has been applied. */
   onSnapshot: ((s: SnapshotMsg) => void) | null = null;
   /** Called after each locally simulated tick with the input used. */
@@ -162,11 +170,17 @@ export class NetClient {
       this.offset = this.offsetTarget;
       this.rttTicks = this.rttTicksTarget;
       this.haveClock = true;
+      // Margins measured against the old clock say nothing about the new one. Ignore reports until
+      // inputs sent with this clock have reached the server and its answer has come back.
+      this.leadAdapt = 0;
+      this.marginWindow.length = 0;
+      this.adaptFrom = now + rtt * 1.5 + 150;
     }
   }
 
   private adaptLead(margin: number, now: number): void {
     if (margin === 127) return; // the server saw no input in that interval
+    if (!this.haveClock || now < this.adaptFrom) return;
     this.metrics.inputMargin = margin;
     this.marginWindow.push(margin);
     if (this.marginWindow.length > 45) this.marginWindow.shift();
@@ -179,7 +193,8 @@ export class NetClient {
       let min = Infinity;
       for (const m of this.marginWindow) if (m < min) min = m;
       // Comfortably early for a while: creep back to reduce input delay.
-      if (min > INPUT_MARGIN_TARGET + 1) this.leadAdapt -= 0.5;
+      // (Quickly when far too early: every extra tick of lead is a tick of extra delay on everything else.)
+      if (min > INPUT_MARGIN_TARGET + 1) this.leadAdapt -= Math.max(0.5, (min - INPUT_MARGIN_TARGET - 1) * 0.5);
       else if (min < INPUT_MARGIN_TARGET) this.leadAdapt += 0.5;
       this.lastAdaptAt = now;
     }
@@ -232,6 +247,14 @@ export class NetClient {
     if (i > 0 && buf[i - 1]!.tick === s.tick) return;
     buf.splice(i, 0, s);
     while (buf.length > 40) buf.shift();
+
+    // Events are resent until acknowledged, so any snapshot (even a stale one) may carry new ones.
+    for (let k = 0; k < s.events.length; k++) {
+      const id = s.eventBase + k;
+      if (id <= this.lastEventId) continue;
+      this.lastEventId = id;
+      this.onEvent?.(s.events[k]!);
+    }
 
     if (s.tick <= this.ackTick) return; // older than what we have already reconciled against
     this.ackTick = s.tick;
@@ -339,7 +362,11 @@ export class NetClient {
       this.prevPos.x = this.predicted.pos.x;
       this.prevPos.y = this.predicted.pos.y;
       this.prevPos.z = this.predicted.pos.z;
-      stepPlayer(this.predicted, cmd, this.env);
+      const intents = stepPlayer(this.predicted, cmd, this.env);
+      if (tick > this.intentTick) {
+        this.intentTick = tick;
+        if (this.onIntent) for (const it of intents) this.onIntent(it, this.predicted);
+      }
       const p = this.predicted.pos;
       this.predictedPos[tick % HISTORY] = { tick, x: p.x, y: p.y, z: p.z };
     }
@@ -349,7 +376,7 @@ export class NetClient {
       if (!prev || prev.tick !== tick - i) break;
       packet.push(prev);
     }
-    this.send(encodeInput(packet, 0));
+    this.send(encodeInput(packet, this.lastEventId));
     this.onTick?.(cmd, this.predicted);
   }
 
@@ -414,6 +441,31 @@ export class NetClient {
         yaw: lerpAngle(va.yaw, vb.yaw, t),
         pitch: lerp(va.pitch, vb.pitch, t),
       });
+    }
+    return out;
+  }
+
+  /** Ability-made objects, interpolated to the render tick. */
+  entities(now: number): EntityView[] {
+    const buf = this.snapshots;
+    if (buf.length === 0) return [];
+    const rt = this.renderTick(now);
+    let i = buf.length - 1;
+    while (i > 0 && buf[i]!.tick > rt) i--;
+    const a = buf[i]!;
+    const b = buf[i + 1];
+    const out: EntityView[] = [];
+    const secPerTick = TICK_MS / 1000;
+    for (const ea of a.entities) {
+      const eb = b?.entities.find((e) => e.id === ea.id);
+      if (eb) {
+        const t = Math.max(0, Math.min(1, (rt - a.tick) / (b!.tick - a.tick)));
+        out.push({ ...ea, pos: { x: lerp(ea.pos.x, eb.pos.x, t), y: lerp(ea.pos.y, eb.pos.y, t), z: lerp(ea.pos.z, eb.pos.z, t) } });
+      } else {
+        // No later sighting yet (or it is about to end): coast along its velocity for a moment.
+        const ext = Math.max(0, Math.min(EXTRAPOLATE_TICKS, rt - a.tick)) * secPerTick;
+        out.push({ ...ea, pos: { x: ea.pos.x + ea.vel.x * ext, y: ea.pos.y + ea.vel.y * ext, z: ea.pos.z + ea.vel.z * ext } });
+      }
     }
     return out;
   }
