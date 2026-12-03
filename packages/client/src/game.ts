@@ -4,13 +4,18 @@ import {
   type GameEvent, type Intent, type MapDef, type ModeId, type PlayerState, type SimEnv, type SnapshotMsg, type Vec3,
 } from '@game/shared';
 import { Cues } from './audio/cues';
+import { AudioEngine } from './audio/engine';
+import { ultCue } from './audio/sounds';
 import type { Params } from './app/params';
 import { botInput, hunterInput, kitInput, wanderInput } from './core/autoInput';
 import { resolveServerUrl } from './core/config';
 import { Connection, type SocketHandlers, type SocketLike } from './core/connection';
 import { NetClient, type RawInput } from './core/netClient';
 import { Input } from './input/input';
-import { buildArena } from './render/arena';
+import { buildArena, disposeArena } from './render/arena';
+import { Post, type Quality } from './render/post';
+import { TOON } from './render/toon';
+import { ViewModel } from './render/viewModel';
 import { EntityViews } from './render/entities';
 import { ObjectiveView } from './render/objective';
 import { RemotePlayers } from './render/remotePlayers';
@@ -50,7 +55,15 @@ export class Game {
   private lastAutoCmd = 0;
   private sentSetup = false;
   readonly overlay: NetOverlay;
-  private readonly remotes = new RemotePlayers();
+  private readonly remotes: RemotePlayers;
+  private readonly viewModel = new ViewModel();
+  readonly post: Post;
+  readonly audio: AudioEngine;
+  readonly quality: Quality;
+  private lastFrameAt = 0;
+  private stepDist = 0;
+  private wasGrounded = true;
+  private lastPos = new THREE.Vector3();
   private readonly tracers = new Tracers();
   private readonly effects = new Effects();
   readonly cues = new Cues();
@@ -62,6 +75,8 @@ export class Game {
   private readonly hintEl: HTMLDivElement;
   private auto: ((tick: number) => RawInput) | null;
   frames = 0;
+  drawCalls = 0;
+  triangles = 0;
   private fps = 0;
   private fpsFrames = 0;
   private fpsAt = 0;
@@ -71,14 +86,22 @@ export class Game {
     ui: HTMLElement,
     readonly params: Params,
   ) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.scene.background = new THREE.Color(0x1b2a4a);
-    this.scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x30281c, 1.3));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-    sun.position.set(20, 40, 15);
-    this.scene.add(sun);
+    // Automated browsers get the cheapest tier unless the address asks for one, so tests stay fast.
+    this.quality = new URLSearchParams(location.search).has('quality') ? params.quality : navigator.webdriver ? 'low' : 'medium';
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.quality === 'low', powerPreference: 'high-performance' });
+    this.scene.background = new THREE.Color(0x73c7ea);
+    this.scene.fog = new THREE.Fog(0x9fd6ee, 70, 260);
     this.camera.rotation.order = 'YXZ';
+    this.post = new Post(this.renderer, this.scene, this.camera, this.quality);
+    // Count draw calls over the whole frame, not just the last pass.
+    this.renderer.info.autoReset = false;
+    this.audio = new AudioEngine(this.cues);
+    const unlock = (): void => {
+      this.audio.unlock();
+      this.audio.prewarm();
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
 
     // Start with the map the requested mode is played on; the Welcome message has the final say.
     const map = mapForMode((params.mode || 'control') as ModeId);
@@ -86,6 +109,8 @@ export class Game {
     this.arena = buildArena(map);
     this.objective = new ObjectiveView(map);
     this.entityViews = new EntityViews(this.env.heroes);
+    this.remotes = new RemotePlayers(this.env.heroes);
+    this.scene.add(this.viewModel.group);
     this.scene.add(this.arena, this.objective.group, this.remotes.group, this.tracers.object, this.effects.group, this.entityViews.group);
 
     this.input = new Input(canvas);
@@ -176,7 +201,10 @@ export class Game {
   /** Rebuild everything that depends on the map. */
   private setMap(map: MapDef, seed: number): void {
     this.scene.remove(this.arena, this.objective.group);
+    disposeArena(this.arena);
     this.env = createEnv(map);
+    this.remotes.setHeroes(this.env.heroes);
+    this.entityViews.setHeroes(this.env.heroes);
     this.arena = buildArena(map);
     this.objective = new ObjectiveView(map);
     this.scene.add(this.arena, this.objective.group);
@@ -211,7 +239,7 @@ export class Game {
   }
 
   private resize(): void {
-    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.post.setSize(window.innerWidth, window.innerHeight);
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
   }
@@ -238,11 +266,17 @@ export class Game {
       this.camera.position.set(c.x + Math.sin(a) * 30, 22, c.z + Math.cos(a) * 30);
       this.camera.lookAt(c.x, c.y, c.z);
     }
-    this.remotes.update(this.net.remotePlayers(now));
-    this.tracers.update(now);
-    this.effects.update(now);
-    this.entityViews.update(this.net.entities(now));
+    const dt = Math.min(0.1, Math.max(0.001, (now - this.lastFrameAt) / 1000));
+    this.lastFrameAt = now;
+    TOON.time.value = now / 1000;
     const self = benched ? null : this.net.predicted;
+    this.remotes.localTeam = self?.team ?? -1;
+    this.remotes.update(this.net.remotePlayers(now), dt);
+    this.tracers.update(now, this.camera);
+    this.effects.update(now, this.camera, dt);
+    this.entityViews.update(this.net.entities(now), now);
+    this.updateOwnBody(self, pos, dt);
+    this.audio.setListener(this.camera.position, this.camera.rotation.y);
     this.hud.update(self, self ? this.env.heroes[self.hero]! : null, now);
     this.objective.update(match, now);
     this.matchUi.boardHeld = this.input.isDown('Tab');
@@ -255,7 +289,10 @@ export class Game {
     if (this.net.state === 'joined' && this.net.roomCode) this.statusEl.textContent = `room ${this.net.roomCode}`;
     if (this.net.state === 'rejected') this.statusEl.textContent = `rejected: ${this.net.rejectReason}`;
 
-    this.renderer.render(this.scene, this.camera);
+    this.drawCalls = this.renderer.info.render.calls;
+    this.triangles = this.renderer.info.render.triangles;
+    this.renderer.info.reset();
+    this.post.render(dt);
     this.frames++;
     this.fpsFrames++;
     if (now - this.fpsAt >= 500) {
@@ -264,6 +301,36 @@ export class Game {
       this.fpsAt = now;
     }
     this.overlay.update(this.net, now, this.fps);
+  }
+
+  /** The local player's arms and weapon, footsteps, and the speed lines of a dash. */
+  private updateOwnBody(self: PlayerState | null, pos: Vec3 | null, dt: number): void {
+    const hero = self && pos ? (this.env.heroes[self.hero] ?? null) : null;
+    this.viewModel.set(hero, self?.team ?? 0);
+    if (!self || !pos) {
+      this.post.speed = 0;
+      return;
+    }
+    const speed = Math.hypot(self.vel.x, self.vel.z);
+    this.viewModel.update(this.camera, { speed, grounded: self.grounded, alive: self.alive, reloading: self.reloadTicks > 0, dashing: self.dashTicks > 0, stunned: self.statuses.some((x) => x.type === 'stun'), ultActive: self.ultActiveTicks > 0, yaw: this.camera.rotation.y, pitch: this.camera.rotation.x }, dt);
+    this.post.speed += ((self.dashTicks > 0 ? 1 : 0) - this.post.speed) * Math.min(1, dt * 12);
+    if (self.alive && self.grounded) {
+      this.stepDist += Math.min(1, Math.hypot(pos.x - this.lastPos.x, pos.z - this.lastPos.z));
+      if (this.stepDist > 2.1) {
+        this.stepDist = 0;
+        this.cues.play('footstep', null, true);
+      }
+      if (!this.wasGrounded) this.cues.play('land.soft', null, true, 'land');
+    } else if (self.alive && this.wasGrounded && self.vel.y > 2) {
+      this.cues.play('jump', null, true);
+    }
+    this.wasGrounded = self.grounded;
+    this.lastPos.set(pos.x, pos.y, pos.z);
+  }
+
+  /** The character on screen for a player: the first-person arms for the local player. */
+  private bodyOf(id: number): { fire(s?: number): void; cast(slot: number): void; flinch(s?: number): void; muzzle(out: THREE.Vector3, ahead?: number): THREE.Vector3; dying: number } | null {
+    return id === this.net.playerId ? this.viewModel.character : (this.remotes.get(id) ?? null);
   }
 
   private presentCtx(now: number): PresentCtx {
@@ -276,13 +343,33 @@ export class Game {
     if (!hero) return;
     const ctx = this.presentCtx(performance.now());
     const base: Omit<PrimitiveUse, 'prim'> = { hero, slot: it.slot, playerId: p.id, team: p.team, pos: p.pos, yaw: p.yaw, pitch: p.pitch, shotSeq: it.seq, own };
+    const body = this.bodyOf(p.id);
+    if (body && body.dying === 0) {
+      const m = body.muzzle(new THREE.Vector3(), own ? 0.2 : 0.6);
+      base.muzzle = { x: m.x, y: m.y, z: m.z };
+    }
     if (it.kind === 'primary') {
       present(ctx, { ...base, prim: hero.primary.primitive });
+      body?.fire(hero.primary.mode === 'auto' ? 0.5 : 1);
     } else if (it.kind === 'ability') {
-      for (const prim of abilityOf(hero, it.slot).primitives) present(ctx, { ...base, prim });
-      this.cues.play(`ability.${hero.id}.${it.slot}`, p.pos, own);
+      const ability = abilityOf(hero, it.slot);
+      for (const prim of ability.primitives) present(ctx, { ...base, prim });
+      body?.cast(it.slot);
+      if (it.slot === 2) {
+        // An ultimate announces itself: a pillar of light, its name in letters, and a call everyone hears.
+        const mine = this.net.predicted?.team ?? -1;
+        const color = p.team === 0 ? 0x5ce1ff : 0xff9a3c;
+        this.effects.pillar(p.pos, color, 1.6, 9, ctx.now, 900);
+        this.effects.ring(p.pos, color, 5, ctx.now, 700);
+        if (!own) this.effects.word({ x: p.pos.x, y: p.pos.y + 2.8, z: p.pos.z }, `${ability.name.toUpperCase()}!`, color, 1.1, ctx.now, 1300);
+        this.cues.play(`ability.${hero.id}.${it.slot}`, p.pos, own, ultCue(hero.id, p.team !== mine && !own));
+      } else {
+        this.cues.play(`ability.${hero.id}.${it.slot}`, p.pos, own);
+      }
     } else {
       this.effects.ring(p.pos, 0xffffff, 2.5, ctx.now);
+      this.effects.sparks(p.pos, 0xf4ebd6, 10, 5, ctx.now);
+      this.effects.word({ x: p.pos.x, y: p.pos.y + 1.6, z: p.pos.z }, 'THOOM!', 0xffc83d, 1.2, ctx.now);
       this.cues.play('land', p.pos, own);
     }
   }
@@ -303,14 +390,59 @@ export class Game {
       }
       case 'explode':
         this.effects.burst(e.pos, e.team === 0 ? 0x5ce1ff : 0xff9a3c, 1.6, now, 320);
+        this.effects.star(e.pos, 0xffc83d, 1.5, now, 240);
+        this.effects.sparks(e.pos, e.team === 0 ? 0x5ce1ff : 0xff9a3c, 10, 6, now);
+        this.effects.word({ x: e.pos.x, y: e.pos.y + 0.9, z: e.pos.z }, 'BOOM!', 0xffc83d, 1.25, now);
         this.cues.play('explode', e.pos);
         break;
-      case 'hit':
-        if (e.attacker === this.net.playerId) this.cues.play(e.killed ? 'hit.kill' : e.crit ? 'hit.crit' : 'hit');
-        if (e.victim === this.net.playerId) this.cues.play('hurt');
+      case 'hit': {
+        const mine = e.attacker === this.net.playerId;
+        if (mine) this.cues.play(e.killed ? 'hit.kill' : e.crit ? 'hit.crit' : 'hit');
+        if (e.victim === this.net.playerId) {
+          this.cues.play('hurt');
+          this.post.tint(0xff2a2a, Math.min(0.55, 0.15 + e.amount / 120));
+        } else {
+          this.remotes.get(e.victim)?.flinch(Math.min(1, e.amount / 40));
+        }
+        const at = { x: e.pos.x, y: e.pos.y + 0.2, z: e.pos.z };
+        if (e.killed) {
+          this.effects.star(at, 0xffffff, 1.1, now, 260);
+          this.effects.sparks(at, 0xffc83d, 12, 6, now, 500);
+          this.effects.word({ x: at.x, y: at.y + 0.8, z: at.z }, 'KO!', 0xff3d6e, 1.3, now, 900);
+        } else if (e.crit) {
+          this.effects.star(at, 0xffe14d, 0.5, now, 160);
+          if (mine) this.effects.word({ x: at.x, y: at.y + 0.5, z: at.z }, 'CRACK!', 0xffe14d, 0.6, now, 480);
+        } else if (mine || e.amount >= 20) {
+          this.effects.star(at, 0xfff2b0, 0.28, now, 110);
+        }
         break;
+      }
+      case 'heal':
+        if (e.target === this.net.playerId && e.amount >= 1) this.post.tint(0x4dffb0, 0.16);
+        break;
+      case 'respawn': {
+        const v = viewOf(e.player);
+        const at = e.player === this.net.playerId ? this.net.predicted?.pos : v?.pos;
+        if (at) this.effects.pillar(at, (e.player === this.net.playerId ? this.net.predicted?.team : v?.team) === 0 ? 0x5ce1ff : 0xff9a3c, 0.9, 5, now, 700);
+        this.cues.play('respawn', at ?? null, e.player === this.net.playerId);
+        break;
+      }
+      case 'pickup': {
+        const at = this.env.map.healthPacks[e.pack];
+        if (at) {
+          this.effects.ring(at, 0x7fe3c0, 1.6, now);
+          this.effects.sparks({ x: at.x, y: at.y + 0.9, z: at.z }, 0x7fe3c0, 8, 3, now);
+        }
+        this.cues.play('pickup', at ?? null, e.player === this.net.playerId);
+        break;
+      }
       case 'barrierHit':
-        this.effects.burst(e.pos, 0xffffff, e.broke ? 1.5 : 0.3, now, e.broke ? 400 : 120);
+        this.effects.star(e.pos, 0xffffff, e.broke ? 1.6 : 0.3, now, e.broke ? 320 : 110);
+        if (e.broke) {
+          this.effects.sparks(e.pos, 0xffffff, 14, 6, now, 500);
+          this.effects.word({ x: e.pos.x, y: e.pos.y + 1, z: e.pos.z }, 'CRASH!', 0x5ce1ff, 1.2, now);
+          this.cues.play('shield.block', e.pos);
+        }
         break;
       default:
         break;
@@ -353,8 +485,9 @@ export class Game {
       get remotes() { return game.net.remotePlayers(performance.now()).map((p) => ({ id: p.id, team: p.team, alive: p.alive, pos: { ...p.pos } })); },
       get metrics() { return { ...game.net.metrics, errors: undefined }; },
       get shownPing() { return game.overlay.shownPing; },
-      get drawCalls() { return game.renderer.info.render.calls; },
-      get triangles() { return game.renderer.info.render.triangles; },
+      get drawCalls() { return game.drawCalls; },
+      get triangles() { return game.triangles; },
+      get quality() { return game.quality; },
       lag: game.conn.lag,
       determinism: (seed: number, ticks: number) => runDeterminismScript(testArena, seed, ticks),
     };

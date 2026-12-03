@@ -1,12 +1,15 @@
 import { initPhysics } from '@game/shared';
 import { parseParams } from './app/params';
 import { Game } from './game';
+import { runStudioShot } from './shots/studio';
 
 const boot = async (): Promise<void> => {
   await initPhysics();
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const ui = document.getElementById('ui') as HTMLDivElement;
-  new Game(canvas, ui, parseParams(location.search));
+  const params = parseParams(location.search);
+  if (params.shot && runStudioShot(canvas, params.shot)) return;
+  new Game(canvas, ui, params);
 };
 
 boot().catch((e) => {
