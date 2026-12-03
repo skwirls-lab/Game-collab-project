@@ -1,6 +1,9 @@
 import { Btn } from '@game/shared';
 import type { RawInput } from '../core/netClient';
 
+/** Things a click is meant for; clicking them never grabs the mouse. */
+const INTERACTIVE = 'button, input, select, textarea, a, label, [data-interactive]';
+
 const KEY_BUTTONS: Record<string, number> = {
   Space: Btn.Jump,
   ShiftLeft: Btn.Ability1,
@@ -20,6 +23,12 @@ export class Input {
   /** Buttons pressed since the last sample, so a quick tap between ticks is not lost. */
   private tapped = 0;
   enabled = true;
+  /** True when the game itself let go of the mouse (a panel opened), as opposed to the player pressing Esc. */
+  released = false;
+  /** Set by the game: true while play wants the mouse (in a match, no panel open). A click then takes pointer lock. */
+  wantsMouse = false;
+  /** How many times pointer lock has been asked for (tests read this: a headless browser may refuse the lock itself). */
+  lockRequests = 0;
   /** Fired for non-gameplay keys (menus, debug). */
   onKey: ((code: string) => void) | null = null;
 
@@ -37,9 +46,12 @@ export class Input {
       this.keys.clear();
       this.mouseButtons = 0;
     });
-    canvas.addEventListener('mousedown', (e) => {
+    // Listen on the window, not the canvas: HUD layers sit over the canvas, and a click anywhere in the
+    // game view must reach us whatever is drawn there. Clicks on real controls are left alone.
+    window.addEventListener('mousedown', (e) => {
       if (!this.locked) {
-        this.requestLock();
+        const control = e.target instanceof Element && e.target.closest(INTERACTIVE);
+        if (this.wantsMouse && !control) this.requestLock();
         return;
       }
       if (e.button === 0) {
@@ -64,11 +76,15 @@ export class Input {
     return document.pointerLockElement === this.canvas;
   }
   requestLock(): void {
+    this.released = false;
+    this.lockRequests++;
     // Pointer lock can be refused (no user gesture, headless browser); that is not an error.
     Promise.resolve(this.canvas.requestPointerLock?.()).catch(() => undefined);
   }
   releaseLock(): void {
-    if (this.locked) document.exitPointerLock();
+    if (!this.locked) return;
+    this.released = true;
+    document.exitPointerLock();
   }
   isDown(code: string): boolean {
     return this.keys.has(code);

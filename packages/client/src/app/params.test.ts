@@ -10,4 +10,9 @@ describe('parseParams', () => {
     const p = parseParams('?lag=abc&loss=-5&quality=ultra');
     expect(p).toMatchObject({ room: '', lag: 0, loss: 0, quality: 'medium', debug: false, team: null });
   });
+  it('shows the landing screen only when the address does not already say where to go', () => {
+    expect(parseParams('').landing).toBe(true);
+    expect(parseParams('?name=Pip&quality=low&debug=1').landing).toBe(true);
+    for (const direct of ['?room=ABCD', '?autoplay=bot', '?range=1', '?shot=hero', '?mode=control', '?play=1']) expect(parseParams(direct).landing, direct).toBe(false);
+  });
 });

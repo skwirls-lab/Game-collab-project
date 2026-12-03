@@ -17,7 +17,12 @@ export interface Params {
   short: boolean;
   shot: string;
   determinism: boolean;
+  /** Show the landing screen instead of joining: true unless the address already says where to go. */
+  landing: boolean;
 }
+
+/** Any of these in the address means "go straight in" (`play` is what the landing screen's Play button sets). */
+const DIRECT_KEYS = ['room', 'autoplay', 'range', 'shot', 'mode', 'play'] as const;
 
 /** Parse the page's query string into game options (see INSTRUCTIONS 5.11). */
 export const parseParams = (search: string): Params => {
@@ -45,5 +50,6 @@ export const parseParams = (search: string): Params => {
     short: q.get('short') === '1',
     shot: q.get('shot') ?? '',
     determinism: q.get('determinism') === '1',
+    landing: !DIRECT_KEYS.some((k) => (q.get(k) ?? '') !== ''),
   };
 };

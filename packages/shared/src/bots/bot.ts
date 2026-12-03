@@ -1,4 +1,4 @@
-import { DT, TICK_RATE } from '../constants';
+import { DT, TICK_RATE, secToTicks } from '../constants';
 import type { AbilityDef, Effect, HeroDef, Primitive } from '../heroes/types';
 import type { MapDef } from '../maps/types';
 import { onPoint } from '../match/match';
@@ -120,6 +120,19 @@ export const preferredRange = (hero: HeroDef): number => {
   }
 };
 
+/** How far a hero's weapon can hurt anyone at all. */
+export const weaponReach = (hero: HeroDef): number => {
+  const p = hero.primary.primitive;
+  return p.kind === 'projectile' ? p.speed * p.lifetime : p.range;
+};
+
+/** A slow, charged shot is worth lining up on the head: added to the level's chance of trying. */
+const CHARGED_HEADSHOTS = 0.4;
+/** How much of the target's half-width the aim may be off by when a charged shot is let go. */
+const CHARGED_AIM = 0.8;
+/** A charged weapon is kept charged this long after the target is lost, then let go. */
+const CHARGE_HOLD_TICKS = 2 * TICK_RATE;
+
 /** Counters a bot keeps about itself, for tests and balance statistics. */
 export interface BotInfo {
   /** Uses of ability 1, ability 2 and the ultimate. */
@@ -154,6 +167,10 @@ const DETOUR_LIMIT = 1.5;
 /** A support walks straight to a teammate it can see within this distance, and stops this close. */
 /** Routes through the enemy's half count this much longer, so equal ways round go by our own side. */
 const ENEMY_HALF_COST = 1.15;
+/** How far a wedged bot looks for the most open way out. */
+const ESCAPE_LOOK = 8;
+/** Backing away from an enemy needs this much clear floor behind. */
+const BACK_ROOM = 1.5;
 const FOLLOW_SIGHT = 18;
 const FOLLOW_GAP = 3.5;
 
@@ -179,7 +196,8 @@ export const createBot = (levelIndex: number, seed: number): Bot => {
   let prevButtons = 0;
   let heroIndex = -1;
   let uses: AbilityUse[] = [];
-  let range = 12;
+  let range = 12, reach = 12;
+  let chargeHoldUntil = 0;
   let wasAlive = false;
   /** What the bot is going somewhere for; a fight may interrupt it without replacing it. */
   let plan: BotInfo['intent'] = 'idle';
@@ -254,6 +272,7 @@ export const createBot = (levelIndex: number, seed: number): Bot => {
       heroIndex = self.hero;
       uses = [abilityUse(hero.ability1), abilityUse(hero.ability2), abilityUse(hero.ultimate)];
       range = preferredRange(hero);
+      reach = weaponReach(hero);
     }
     if (!haveAim) {
       yaw = self.yaw;
@@ -341,7 +360,7 @@ export const createBot = (levelIndex: number, seed: number): Bot => {
     if (target && target.id !== targetId) {
       targetId = target.id;
       canFireAt = t + level.reactionTicks + rng.int(6);
-      aimHead = rng.next() < level.headshots;
+      aimHead = rng.next() < level.headshots + (hero.primary.mode === 'charge' && hero.primary.primitive.kind === 'hitscan' && hero.primary.primitive.critMult > 1 ? CHARGED_HEADSHOTS : 0);
     }
     if (!target) targetId = -1;
     info.targetId = targetId;
@@ -424,7 +443,21 @@ export const createBot = (levelIndex: number, seed: number): Bot => {
           const a = (k * Math.PI) / 4;
           if (clearWalk(env.col, self.pos, { x: self.pos.x - dsin(a) * 2.5, y: self.pos.y, z: self.pos.z - dcos(a) * 2.5 })) open.push(a);
         }
-        escapeYaw = open.length > 0 ? rng.pick(open) : (rng.int(8) * Math.PI) / 4;
+        if (open.length > 0) escapeYaw = rng.pick(open);
+        else {
+          // Wedged in a corner, no line has room for both shoulders: take the way with the most space ahead.
+          const chest = chestOf(self, 1);
+          let far = -1;
+          for (let k = 0; k < 8; k++) {
+            const a = (k * Math.PI) / 4;
+            const hit = env.col.raycast(chest, { x: -dsin(a), y: 0, z: -dcos(a) }, ESCAPE_LOOK);
+            const d = hit ? hit.dist : ESCAPE_LOOK;
+            if (d > far) {
+              far = d;
+              escapeYaw = a;
+            }
+          }
+        }
         escapeUntil = t + ticks;
       };
       if (stuck === 1) {
@@ -478,7 +511,11 @@ export const createBot = (levelIndex: number, seed: number): Bot => {
       const toTarget = yawFromDir(target.pos.x - self.pos.x, target.pos.z - self.pos.z);
       const sameLevel = Math.abs(target.pos.y - self.pos.y) < 1.2;
       const objectiveFirst = w.match.mode === 'control' && hero.role !== 'support' && !holdingPoint && walkYaw !== null && dist > range * 0.5;
-      if (holdingPoint) {
+      if (holdingPoint && dist > range && dist > reach * 0.8 && sameLevel && onPoint(map, target)) {
+        // The weapon does not reach across the point: go to them, without leaving it.
+        moveYaw = toTarget;
+        side = strafe * 0.4;
+      } else if (holdingPoint) {
         // Stay on the point: drift back toward its middle when near the edge.
         const out = flat(self.pos, c);
         moveYaw = out > map.point.radius - 1.6 ? yawFromDir(c.x - self.pos.x, c.z - self.pos.z) : null;
@@ -490,7 +527,10 @@ export const createBot = (levelIndex: number, seed: number): Bot => {
         moveYaw = sameLevel && dist < 14 ? toTarget : (walkYaw ?? toTarget);
         side = strafe * 0.5;
       } else if (dist < range * 0.55 && hero.primary.primitive.kind !== 'melee') {
-        moveYaw = wrapAngle(toTarget + Math.PI);
+        // Give ground while there is ground to give; with a wall at our back, stand and fight.
+        const back = wrapAngle(toTarget + Math.PI);
+        const room = clearWalk(env.col, self.pos, { x: self.pos.x - dsin(back) * BACK_ROOM, y: self.pos.y, z: self.pos.z - dcos(back) * BACK_ROOM });
+        moveYaw = room ? back : null;
         side = strafe;
       } else {
         moveYaw = null;
@@ -586,7 +626,20 @@ export const createBot = (levelIndex: number, seed: number): Bot => {
         inReach = d < prim.speed * prim.lifetime * 0.9;
       }
       const ready = healing || t >= canFireAt;
-      if (ready && inReach && offAim < tolerance && self.reloadTicks === 0) buttons |= Btn.Primary;
+      const charge = hero.primary.mode === 'charge' ? hero.primary.charge : undefined;
+      if (charge) {
+        // Hold to charge; let go only when it is full and the aim is true.
+        // (A shot that took this long is not let go on a near thing: the aim must be on what it is aimed at.)
+        const full = self.chargeTicks >= secToTicks(charge.maxTime);
+        const charging = self.chargeTicks > 0;
+        const mark = aimPerson === target && aimHead ? TUNING.headRadius : TUNING.bodyRadius;
+        const onMark = offAim < datan2(mark * scaleOf(aimPerson) * CHARGED_AIM, Math.max(1, d));
+        if (self.reloadTicks === 0 && (charging || (ready && inReach)) && !(full && ready && inReach && onMark)) buttons |= Btn.Primary;
+        chargeHoldUntil = t + CHARGE_HOLD_TICKS;
+      } else if (ready && inReach && offAim < tolerance && self.reloadTicks === 0) buttons |= Btn.Primary;
+    } else if (self.chargeTicks > 0 && t < chargeHoldUntil && !hasStatus(self, 'hold')) {
+      // Target lost mid-charge: keep it for a moment in case they come back.
+      buttons |= Btn.Primary;
     }
     if (hero.primary.ammo > 0 && self.reloadTicks === 0) {
       if (self.ammo < 1 || (!aimPerson && self.ammo < hero.primary.ammo * 0.5)) buttons |= Btn.Reload;
@@ -637,8 +690,9 @@ export const createBot = (levelIndex: number, seed: number): Bot => {
             break;
           case 'engage':
             if (target && p && frac > 0.45) {
-              const reach = p.kind === 'leap' ? (p.maxRange ?? 12) : p.kind === 'dash' ? p.distance * 1.3 : 10;
-              if (dist > 4 && dist < reach) {
+              const jump = p.kind === 'leap' ? (p.maxRange ?? 12) : p.kind === 'dash' ? p.distance * 1.3 : 10;
+              // Holding the point, jump only at someone who is on it too: a leap off it gives it away.
+              if (dist > 4 && dist < jump && (!holdingPoint || onPoint(map, target))) {
                 aimAt({ x: target.pos.x, y: target.pos.y + (p.kind === 'leap' ? 0.05 : 1), z: target.pos.z });
                 go = true;
               }
@@ -687,7 +741,8 @@ export const createBot = (levelIndex: number, seed: number): Bot => {
           case 'disrupt': {
             const r = p && (p.kind === 'areaBuff' || p.kind === 'zone') ? p.radius : 6;
             go = enemies.filter((e) => flat(e.pos, self.pos) < r * 0.9).length >= (ult ? 2 : 1);
-            if (ult && !go) go = enemies.some((e) => flat(e.pos, self.pos) < r * 0.9) && frac < 0.5;
+            // One is enough when we are losing, or when it is contesting the point we hold.
+            if (ult && !go) go = enemies.some((e) => flat(e.pos, self.pos) < r * 0.9 && (frac < 0.5 || (holdingPoint && onPoint(map, e))));
             break;
           }
           case 'trap':

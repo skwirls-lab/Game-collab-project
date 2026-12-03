@@ -38,6 +38,8 @@ test('a scripted duel: shots, hit feedback, an elimination in the feed, and a re
   expect(winner.hitsDealt).toBeGreaterThan(0);
   expect(loser.hitsTaken).toBeGreaterThan(0);
   await loserPage.waitForFunction(() => (window as any).__game.counts.deaths > 0);
+  // Being hit drew an arc toward the attacker.
+  expect(await loserPage.evaluate(() => (window as any).__game.arcsSeen)).toBeGreaterThan(0);
   await loserPage.waitForFunction(() => (window as any).__game.counts.respawns > 0 && (window as any).__game.self.alive && (window as any).__game.self.health === 200, undefined, { timeout: 20_000 });
 
   expect(errors).toEqual([]);

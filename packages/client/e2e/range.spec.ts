@@ -5,6 +5,9 @@ const HEROES = [
   { id: 'bulwark', name: 'Brakka Stonehull', a1: 'Harbour Gate', a2: 'Dig In', ult: 'Safe Harbour' },
   { id: 'skirmisher', name: 'Pip Quickwater', a1: 'Shortcut', a2: 'Special Delivery', ult: 'Rush Hour' },
   { id: 'mender', name: 'Odalys Wren', a1: 'Flare Up', a2: 'Glass Coat', ult: 'Guiding Light' },
+  { id: 'ravager', name: 'Korrin Maul', a1: 'Cannonball', a2: 'Catch Breath', ult: 'Hull Breaker' },
+  { id: 'longshot', name: 'Sable Finch', a1: 'Updraft', a2: 'Snag Buoy', ult: 'Horizon Line' },
+  { id: 'hexer', name: 'Thistle Marrow', a1: 'Hum', a2: 'Discord', ult: 'Crescendo' },
 ];
 
 for (const hero of HEROES) {
@@ -44,6 +47,8 @@ for (const hero of HEROES) {
 
     // The ultimate charges quickly here; use it when the meter says so.
     await expect(page.getByTestId('hud-ult')).toContainText('READY', { timeout: 30_000 });
+    await expect(page.getByTestId('hud-ult')).toHaveClass(/ready/);
+    expect(await page.evaluate(() => (window as any).__game.cues['ult.ready'])).toBe(1);
     await page.keyboard.press('KeyQ');
     await page.waitForFunction((id) => ((window as any).__game.cues[`ability.${id}.2`] ?? 0) > 0, hero.id);
     await page.waitForFunction(() => (window as any).__game.self.ult < 100);

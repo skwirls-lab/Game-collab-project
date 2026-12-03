@@ -4,6 +4,7 @@ import {
   type GameEvent, type Intent, type MapDef, type ModeId, type PlayerState, type SimEnv, type SnapshotMsg, type Vec3,
 } from '@game/shared';
 import { Cues } from './audio/cues';
+import { CharacterView } from './characters/character';
 import { AudioEngine } from './audio/engine';
 import { ultCue } from './audio/sounds';
 import type { Params } from './app/params';
@@ -20,12 +21,17 @@ import { EntityViews } from './render/entities';
 import { ObjectiveView } from './render/objective';
 import { RemotePlayers } from './render/remotePlayers';
 import { Tracers } from './render/tracers';
+import { wireUiSounds } from './ui/dom';
 import { Hud } from './ui/hud';
+import { Landing, NetErrorPanel, explainClose, explainReject, type LandingChoice } from './ui/landing';
 import { MatchUi } from './ui/matchUi';
+import { DEFAULT_SETTINGS, NAME_KEY, SettingsPanel, browserStore, loadSettings, type Settings } from './ui/settings';
 import { Effects } from './vfx/effects';
 import { present, presented, type PresentCtx, type PrimitiveUse } from './vfx/hooks';
 import { NetOverlay } from './ui/netOverlay';
 
+/** Radians per pixel of mouse movement at a sensitivity setting of 1. */
+const BASE_SENSITIVITY = 0.0022;
 const BOT_LEVELS: Record<string, number> = { easy: 0, medium: 1, hard: 2, '0': 0, '1': 1, '2': 2 };
 
 const openWebSocket = (url: string) => (h: SocketHandlers): SocketLike => {
@@ -65,7 +71,7 @@ export class Game {
   private wasGrounded = true;
   private lastPos = new THREE.Vector3();
   private readonly tracers = new Tracers();
-  private readonly effects = new Effects();
+  readonly effects = new Effects();
   readonly cues = new Cues();
   private readonly entityViews: EntityViews;
   readonly hud: Hud;
@@ -73,6 +79,12 @@ export class Game {
   private readonly remoteShots = new Map<number, number>();
   private readonly statusEl: HTMLDivElement;
   private readonly hintEl: HTMLDivElement;
+  readonly settings: SettingsPanel;
+  private readonly landing: Landing | null = null;
+  private readonly netError: NetErrorPanel;
+  private leaving = false;
+  private hadPanel = true;
+  private escOpenedAt = -1e9;
   private auto: ((tick: number) => RawInput) | null;
   frames = 0;
   drawCalls = 0;
@@ -87,7 +99,9 @@ export class Game {
     readonly params: Params,
   ) {
     // Automated browsers get the cheapest tier unless the address asks for one, so tests stay fast.
-    this.quality = new URLSearchParams(location.search).has('quality') ? params.quality : navigator.webdriver ? 'low' : 'medium';
+    const store = browserStore();
+    const saved = loadSettings(store, DEFAULT_SETTINGS);
+    this.quality = new URLSearchParams(location.search).has('quality') ? params.quality : navigator.webdriver ? 'low' : saved.quality || 'medium';
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.quality === 'low', powerPreference: 'high-performance' });
     this.scene.background = new THREE.Color(0x73c7ea);
     this.scene.fog = new THREE.Fog(0x9fd6ee, 70, 260);
@@ -113,6 +127,16 @@ export class Game {
     this.scene.add(this.viewModel.group);
     this.scene.add(this.arena, this.objective.group, this.remotes.group, this.tracers.object, this.effects.group, this.entityViews.group);
 
+    // Compile every shader now, before the connection opens: a stall mid-match costs a prediction snap.
+    this.effects.prewarm(performance.now());
+    const warm = this.env.heroes.slice(0, 1).map((h) => new CharacterView(h, 0));
+    for (const w of warm) this.scene.add(w.group);
+    this.renderer.compile(this.scene, this.camera);
+    for (const w of warm) {
+      this.scene.remove(w.group);
+      w.dispose();
+    }
+
     this.input = new Input(canvas);
     this.statusEl = document.createElement('div');
     this.statusEl.className = 'status-pill';
@@ -120,14 +144,16 @@ export class Game {
     this.statusEl.textContent = 'connecting';
     this.hintEl = document.createElement('div');
     this.hintEl.className = 'click-hint';
+    this.hintEl.dataset.testid = 'click-hint';
     this.hintEl.textContent = 'CLICK TO PLAY';
-    const crosshair = document.createElement('div');
-    crosshair.className = 'crosshair';
-    ui.append(this.statusEl, this.hintEl, crosshair);
+    ui.append(this.statusEl, this.hintEl);
     this.hud = new Hud(ui);
+    wireUiSounds(ui, (cue) => this.cues.play(cue, null, true));
 
     const url = resolveServerUrl(import.meta.env.VITE_SERVER_URL as string | undefined, location.host, location.protocol);
-    this.conn = new Connection(openWebSocket(url), () => performance.now(), (Math.random() * 1e9) | 0);
+    // The landing screen has nowhere to connect to yet: it joins by loading the page with its choice in the address.
+    const noSocket = (): SocketLike => ({ send: () => undefined, close: () => undefined });
+    this.conn = new Connection(params.landing ? noSocket : openWebSocket(url), () => performance.now(), (Math.random() * 1e9) | 0);
     this.conn.lag.rttMs = params.lag;
     this.conn.lag.jitterMs = params.jitter;
     this.conn.lag.loss = params.loss / 100;
@@ -149,7 +175,7 @@ export class Game {
     }
     this.net = new NetClient({
       env: this.env,
-      name: params.name || 'Player',
+      name: params.name || this.savedName(store) || 'Player',
       room: params.room,
       hero: params.hero,
       mode: params.mode,
@@ -168,6 +194,8 @@ export class Game {
       command: (cmd, arg) => this.net.command(cmd, arg),
       selfId: () => this.net.playerId,
       canSwap: () => this.canSwap(),
+      cue: (name) => this.cues.play(name, null, true),
+      openSettings: () => this.settings.show(),
     });
     this.net.onRoster = (entries) => this.matchUi.setRoster(entries, this.net.botLevel);
     this.hud.nameOf = (id) => this.matchUi.nameOf(id);
@@ -176,7 +204,39 @@ export class Game {
       this.net.start(performance.now());
     };
     this.conn.onMessage = (data) => this.net.receive(data, performance.now());
-    this.conn.onClose = () => (this.statusEl.textContent = 'disconnected');
+    this.conn.onClose = () => {
+      this.statusEl.textContent = 'disconnected';
+      // A page on its way out closes its socket too; that is not news.
+      if (!this.leaving && this.net.state !== 'rejected') this.netError.show(explainClose(this.net.state === 'joined'));
+    };
+    window.addEventListener('pagehide', () => (this.leaving = true));
+    window.addEventListener('beforeunload', () => (this.leaving = true));
+
+    // Settings apply as they change; quality needs a new renderer, so it reloads the page.
+    this.settings = new SettingsPanel(ui, {
+      store,
+      initial: saved,
+      activeQuality: this.quality,
+      apply: (s) => this.applySettings(s),
+      reloadWithQuality: (q) => this.navigate({ quality: q }),
+    });
+    this.applySettings(saved);
+    this.netError = new NetErrorPanel(ui, () => this.navigate({}), () => this.navigate(null));
+    if (params.landing) {
+      this.statusEl.hidden = true;
+      this.landing = new Landing(ui, {
+        initialName: params.name || this.savedName(store),
+        choose: (c) => this.leaveLanding(c, store),
+        openSettings: () => this.settings.show(),
+      });
+    }
+    // The browser takes Esc itself to free the mouse, so freeing the mouse is also how settings open in play.
+    document.addEventListener('pointerlockchange', () => {
+      if (!this.input.locked && !this.input.released && this.net.state === 'joined' && !this.matchUi.wantsPointer && !this.settings.open) {
+        this.settings.show();
+        this.escOpenedAt = performance.now();
+      }
+    });
     // Delayed messages are delivered on a fast timer so simulated lag is accurate between frames.
     setInterval(() => this.conn.pump(), 4);
 
@@ -184,6 +244,11 @@ export class Game {
     if (params.debug) this.overlay.toggle();
     this.input.onKey = (code) => {
       if (code === 'F3') this.overlay.toggle();
+      // One press of Esc can arrive twice: as the browser freeing the mouse and as a key. It opens settings once.
+      if (code === 'Escape' && !this.netError.open && performance.now() - this.escOpenedAt > 400) {
+        if (this.settings.open) this.cues.play('ui.back', null, true);
+        this.settings.toggle();
+      }
       if (code === 'KeyH') this.matchUi.swapOpen = !this.matchUi.swapOpen && this.canSwap();
     };
 
@@ -191,6 +256,50 @@ export class Game {
     this.resize();
     this.exposeDebugApi();
     requestAnimationFrame((t) => this.frame(t));
+  }
+
+  private savedName(store: Pick<Storage, 'getItem'> | null): string {
+    try {
+      return (store?.getItem(NAME_KEY) ?? '').slice(0, 16);
+    } catch {
+      return '';
+    }
+  }
+
+  private applySettings(s: Settings): void {
+    this.input.sensitivity = BASE_SENSITIVITY * s.sensitivity;
+    this.camera.fov = s.fov;
+    this.camera.updateProjectionMatrix();
+    this.audio.setVolume(s.volume);
+    this.effects.wordsEnabled = s.words;
+  }
+
+  /**
+   * Load the page again with changes to its address. `null` goes back to the title screen;
+   * otherwise the given keys are set (or removed when empty) on top of the current address.
+   */
+  private navigate(changes: Record<string, string> | null): void {
+    const q = new URLSearchParams(location.search);
+    if (changes === null) {
+      for (const k of [...q.keys()]) if (k !== 'quality' && k !== 'debug') q.delete(k);
+    } else {
+      for (const [k, v] of Object.entries(changes)) {
+        if (v) q.set(k, v);
+        else q.delete(k);
+      }
+    }
+    this.leaving = true;
+    const search = q.toString();
+    location.assign(`${location.pathname}${search ? `?${search}` : ''}`);
+  }
+
+  private leaveLanding(c: LandingChoice, store: Pick<Storage, 'setItem'> | null): void {
+    try {
+      if (c.name) store?.setItem(NAME_KEY, c.name);
+    } catch {
+      // The name still travels in the address.
+    }
+    this.navigate(c.kind === 'join' ? { name: c.name, room: c.room } : c.kind === 'range' ? { name: c.name, range: '1' } : { name: c.name, play: '1' });
   }
 
   private makeBot(seed: number): (tick: number) => RawInput {
@@ -277,17 +386,37 @@ export class Game {
     this.entityViews.update(this.net.entities(now), now);
     this.updateOwnBody(self, pos, dt);
     this.audio.setListener(this.camera.position, this.camera.rotation.y);
+    this.hud.panelOpen = this.matchUi.wantsPointer || this.settings.open;
     this.hud.update(self, self ? this.env.heroes[self.hero]! : null, now);
     this.objective.update(match, now);
     this.matchUi.boardHeld = this.input.isDown('Tab');
     this.matchUi.update(match, self, this.net.roomCode, now);
     // Panels need the mouse; the game takes it back when they close.
-    const panel = this.matchUi.wantsPointer;
+    const panel = this.matchUi.wantsPointer || this.settings.open || this.netError.open || !!this.landing;
     if (panel) this.input.releaseLock();
     this.input.enabled = !panel;
+    this.input.wantsMouse = !panel && !this.auto && this.net.state === 'joined' && !benched;
+    // A panel that closes hands the mouse back; if the browser wants a fresh click for that, the hint asks for one.
+    if (this.hadPanel && this.input.wantsMouse && !this.input.locked) this.input.requestLock();
+    this.hadPanel = panel;
     this.hintEl.hidden = this.input.locked || this.params.autoplay !== '' || panel || this.net.state !== 'joined';
-    if (this.net.state === 'joined' && this.net.roomCode) this.statusEl.textContent = `room ${this.net.roomCode}`;
-    if (this.net.state === 'rejected') this.statusEl.textContent = `rejected: ${this.net.rejectReason}`;
+    if (this.net.state === 'joined' && this.net.roomCode) {
+      const status = `room ${this.net.roomCode}`;
+      if (this.statusEl.textContent !== status) {
+        this.statusEl.textContent = status;
+        // A room opened from the title screen puts its code in the address, so a reload (or a shared link) comes back to it.
+        const q = new URLSearchParams(location.search);
+        if (q.get('play') && !q.get('room')) {
+          q.delete('play');
+          q.set('room', this.net.roomCode);
+          history.replaceState(null, '', `${location.pathname}?${q.toString()}`);
+        }
+      }
+    }
+    if (this.net.state === 'rejected') {
+      this.statusEl.textContent = `rejected: ${this.net.rejectReason}`;
+      this.netError.show(explainReject(this.net.rejectReason, this.params.room));
+    }
 
     this.drawCalls = this.renderer.info.render.calls;
     this.triangles = this.renderer.info.render.triangles;
@@ -378,7 +507,12 @@ export class Game {
     const now = performance.now();
     const viewOf = (id: number) => this.net.latest?.players.find((v) => v.id === id);
     this.matchUi.onEvent(e, now);
-    this.hud.onEvent(e, this.net.playerId, now, (hero, slot) => abilityOf(this.env.heroes[hero]!, slot).name, (id) => viewOf(id)?.hero ?? 0);
+    this.hud.onEvent(e, this.net.playerId, now, {
+      abilityName: (hero, slot) => abilityOf(this.env.heroes[hero]!, slot).name,
+      heroOf: (id) => viewOf(id)?.hero ?? 0,
+      posOf: (id) => viewOf(id)?.pos,
+      teamOf: (id) => this.matchUi.teamOf(id),
+    });
     switch (e.kind) {
       case 'cast':
       case 'land': {
@@ -488,6 +622,17 @@ export class Game {
       get drawCalls() { return game.drawCalls; },
       get triangles() { return game.triangles; },
       get quality() { return game.quality; },
+      get settings() { return { ...game.settings.value }; },
+      get applied() { return { fov: game.camera.fov, volume: game.audio.volume, sensitivity: game.input.sensitivity / BASE_SENSITIVITY, words: game.effects.wordsEnabled }; },
+      get lockRequests() { return game.input.lockRequests; },
+      get locked() { return game.input.locked; },
+      get look() { return { yaw: game.input.yaw, pitch: game.input.pitch }; },
+      get arcs() { return game.hud.arcsShown; },
+      get arcsSeen() { return game.hud.arcsSeen; },
+      /** Drop the connection, as a network failure would. */
+      disconnect: () => game.conn.close(),
+      /** Where the game server is, for tests that talk to it directly. */
+      serverUrl: resolveServerUrl(import.meta.env.VITE_SERVER_URL as string | undefined, location.host, location.protocol),
       lag: game.conn.lag,
       determinism: (seed: number, ticks: number) => runDeterminismScript(testArena, seed, ticks),
     };

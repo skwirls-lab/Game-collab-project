@@ -53,6 +53,13 @@ test('lobby, hero select, countdown and the match HUD', async ({ page }) => {
   expect(roster).toHaveLength(6);
   expect(roster.filter((e) => e.bot)).toHaveLength(5);
   expect(await game<string[]>(page, 'announced')).toContain('GO!');
+  // Each sound cue plays once per event: one tick per countdown number, one "go", and the menu clicks.
+  const cues = await game<Record<string, number>>(page, 'cues');
+  expect(cues['countdown.go']).toBe(1);
+  expect(cues['countdown.tick']).toBeGreaterThanOrEqual(1);
+  expect(cues['countdown.tick']).toBeLessThanOrEqual(5);
+  expect(cues['ui.click']).toBeGreaterThan(0);
+  expect(cues['ui.ready']).toBeGreaterThan(0);
 
   // The HUD: health, ammo, objective, timer, ability timers and the ultimate meter.
   await expect(page.getByTestId('hud-health')).toContainText('/ 200');
@@ -91,7 +98,10 @@ test('lobby, hero select, countdown and the match HUD', async ({ page }) => {
   // The bots go for the point: the objective bar follows the match.
   await page.waitForFunction(() => (window as any).__game.match.owner >= 0, undefined, { timeout: 60_000 });
   await expect(page.getByTestId('objective')).toHaveAttribute('data-owner', /^[01]$/);
-  expect((await game<string[]>(page, 'announced')).some((l) => l.includes('took the point'))).toBe(true);
+  const [announced, heard] = await page.evaluate(() => [(window as any).__game.announced as string[], (window as any).__game.cues as Record<string, number>]);
+  const captures = announced.filter((l) => l.includes('took the point')).length;
+  expect(captures).toBeGreaterThan(0);
+  expect((heard['point.captured'] ?? 0) + (heard['point.lost'] ?? 0)).toBe(captures);
   expect(errors).toEqual([]);
 });
 
@@ -116,6 +126,9 @@ test('a short deathmatch played by bots reaches the results screen and a rematch
   const myTeam = await game<number>(page, 'self.team');
   await expect(page.getByTestId('result-title')).toHaveText(match.winner === myTeam ? 'VICTORY' : 'DEFEAT');
   await expect(page.getByTestId('results')).toContainText('Next match in');
+  const endCues = await game<Record<string, number>>(page, 'cues');
+  expect([endCues.victory ?? 0, endCues.defeat ?? 0]).toEqual(match.winner === myTeam ? [1, 0] : [0, 1]);
+  await expect(page.getByTestId('results')).toHaveAttribute('data-outcome', match.winner === myTeam ? 'victory' : 'defeat');
   await expect(page.getByTestId('scoreboard')).toBeVisible();
   const roster = await game<{ kills: number; damage: number }[]>(page, 'roster');
   expect(roster.reduce((n, e) => n + e.kills, 0)).toBeGreaterThanOrEqual(6);

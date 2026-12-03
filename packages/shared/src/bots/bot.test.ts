@@ -1,6 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { bulwark } from '../heroes/bulwark';
+import { hexer } from '../heroes/hexer';
+import { longshot } from '../heroes/longshot';
 import { mender } from '../heroes/mender';
+import { ravager } from '../heroes/ravager';
 import { HEROES, heroIndex } from '../heroes/registry';
 import { sampler } from '../heroes/sampler';
 import { skirmisher } from '../heroes/skirmisher';
@@ -12,9 +15,9 @@ import { yawFromDir } from '../math/vec';
 import { addStatus, maxHealthOf } from '../sim/combat';
 import { initPhysics } from '../sim/collision';
 import { TestWorld } from '../sim/testkit';
-import { emptyInput, type PlayerState } from '../sim/types';
+import { emptyInput, hasStatus, type PlayerState } from '../sim/types';
 import { statsOf } from '../sim/world';
-import { BOT_LEVELS, abilityUse, createBot, preferredRange, type Bot } from './bot';
+import { BOT_LEVELS, abilityUse, createBot, preferredRange, weaponReach, type Bot } from './bot';
 import { strafeBrain, type Brain } from './brain';
 import { clearWalk, findPath, followRoute, homeSideWeight, routeBackVia, routeTo, waypointsTagged } from './nav';
 import { simulateBotMatch } from './simulate';
@@ -180,6 +183,33 @@ describe('combat', () => {
     expect(me.ammo).toBe(full);
   });
 
+  it('backs away from an enemy at arm\'s length only while there is room: in a corner it sidesteps and fights', () => {
+    // The corner of a dead end by the north wall of the yard, found by a bot match; the enemy stands in its mouth.
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const tw = new BotWorld();
+      const me = tw.add(0, -9.42, -19.58, { hero: heroIndex('bulwark'), yaw: yawFromDir(0, 1) });
+      const foe = tw.add(1, -9.42, -17.5, { hero: heroIndex('ravager') });
+      tw.bot(me, 2, seed);
+      const from = { ...me.pos };
+      let moved = 0;
+      tw.run(120, () => {
+        const off = Math.hypot(me.pos.x - from.x, me.pos.z - from.z);
+        // While its back is against the wall it does not walk backward.
+        if (off < 0.05 && tw.w.tick <= 45) expect(tw.inputs.get(me.id)!.moveZ, `seed ${seed} tick ${tw.w.tick}`).toBeGreaterThan(-0.5);
+        moved = Math.max(moved, off);
+      });
+      expect(moved, `seed ${seed}`).toBeGreaterThan(1);
+      expect(foe.health, `seed ${seed}`).toBeLessThan(maxHealthOf(tw.env, foe));
+    }
+    // In the open it does give ground.
+    const tw = new BotWorld(testArena);
+    const me = tw.add(0, 0, 20, { hero: heroIndex('bulwark'), yaw: yawFromDir(1, 0) });
+    const foe = tw.add(1, 2, 20, { hero: heroIndex('ravager') });
+    tw.bot(me, 2, 1);
+    tw.run(60);
+    expect(Math.hypot(me.pos.x - foe.pos.x, me.pos.z - foe.pos.z)).toBeGreaterThan(2.8);
+  });
+
   it('does not see an enemy behind a wall', () => {
     const tw = new BotWorld();
     const me = tw.add(0, -20, 12, { hero: SKIRMISHER(), yaw: yawFromDir(1, 0) });
@@ -189,6 +219,104 @@ describe('combat', () => {
     tw.run(30);
     expect(bot.info.targetId).toBe(-1);
     expect(me.ammo).toBe(full);
+  });
+});
+
+describe('the second trio', () => {
+  it('works out what the new kits are for', () => {
+    expect([ravager.ability1, ravager.ability2, ravager.ultimate].map(abilityUse)).toEqual(['engage', 'recover', 'disrupt']);
+    expect([longshot.ability1, longshot.ability2, longshot.ultimate].map(abilityUse)).toEqual(['mobility', 'trap', 'attack']);
+    expect([hexer.ability1, hexer.ability2, hexer.ultimate].map(abilityUse)).toEqual(['healAlly', 'bombard', 'rally']);
+  });
+
+  it('fists fight at arm\'s length, a beam close in, and a charged rifle from further off than a carbine', () => {
+    expect(preferredRange(ravager)).toBeLessThan(ravager.primary.primitive.kind === 'melee' ? ravager.primary.primitive.range : 0);
+    expect(preferredRange(hexer)).toBeLessThan(weaponReach(hexer));
+    expect(preferredRange(longshot)).toBeGreaterThan(preferredRange(skirmisher) * 1.5);
+    expect(weaponReach(mender)).toBe(90);
+  });
+
+  it('a brawler closes with its enemy and beats on it', () => {
+    const tw = new BotWorld(testArena);
+    const me = tw.add(0, -6, 20, { hero: heroIndex('ravager'), yaw: yawFromDir(12, 0) });
+    const foe = tw.add(1, 6, 20, { hero: heroIndex('bulwark') });
+    tw.bot(me, 1);
+    tw.run(300);
+    expect(Math.hypot(me.pos.x - foe.pos.x, me.pos.z - foe.pos.z)).toBeLessThan(3.2);
+    expect(maxHealthOf(tw.env, foe) - foe.health).toBeGreaterThanOrEqual(160);
+    // Once in reach it stays there and keeps swinging: at least three of the next four swings land.
+    foe.health = maxHealthOf(tw.env, foe);
+    tw.run(120, () => expect(Math.hypot(me.pos.x - foe.pos.x, me.pos.z - foe.pos.z)).toBeLessThan(4.5));
+    expect(maxHealthOf(tw.env, foe) - foe.health).toBeGreaterThanOrEqual(120);
+  });
+
+  it('a brawler holding the point goes for an enemy who steps onto it, and stays on it', () => {
+    const tw = new BotWorld();
+    Object.assign(tw.w.match, newMatch('control'), { phase: 'playing' });
+    const c = beaconYard.point.center;
+    const me = tw.add(0, c.x - 3.5, c.z, { hero: heroIndex('ravager'), y: c.y, yaw: yawFromDir(1, 0) });
+    const foe = tw.add(1, c.x + 3.5, c.z, { hero: heroIndex('bulwark'), y: c.y });
+    const bot = tw.bot(me, 1);
+    const uses = bot.info.abilityUses;
+    // Watch the fists alone: the leap would cover the gap by itself.
+    tw.run(240, () => {
+      me.cd[0] = 600;
+      expect(Math.hypot(me.pos.x - c.x, me.pos.z - c.z)).toBeLessThan(beaconYard.point.radius + 0.5);
+    });
+    expect(uses[0]).toBe(0);
+    expect(Math.hypot(me.pos.x - foe.pos.x, me.pos.z - foe.pos.z)).toBeLessThan(3.2);
+    expect(foe.health).toBeLessThan(maxHealthOf(tw.env, foe) - 100);
+  });
+
+  it('a sharpshooter charges every shot to the full, lets go only when it will hit, and does not close in', () => {
+    const tw = new BotWorld(testArena);
+    const me = tw.add(0, -12, 20, { hero: heroIndex('longshot'), yaw: yawFromDir(24, 0) });
+    const foe = tw.add(1, 12, 20, { hero: heroIndex('bulwark') });
+    const bot = tw.bot(me, 2, 3);
+    let aimed = 0, seq = 0, nearest = Infinity;
+    tw.run(300, () => {
+      if (me.shotSeq !== seq && bot.info.targetId === foe.id) {
+        // A shot at an enemy in view: it lands, with the whole charge behind it.
+        aimed++;
+        const hit = tw.events('hit').filter((e) => e.attacker === me.id);
+        expect(hit).toHaveLength(1);
+        expect(hit[0]!.crit ? hit[0]!.amount / 2 : hit[0]!.amount).toBeCloseTo(120, 4);
+      }
+      seq = me.shotSeq;
+      tw.drain();
+      nearest = Math.min(nearest, Math.hypot(me.pos.x - foe.pos.x, me.pos.z - foe.pos.z));
+      foe.health = maxHealthOf(tw.env, foe);
+    });
+    expect(aimed).toBeGreaterThanOrEqual(2);
+    expect(nearest).toBeGreaterThan(18);
+  });
+
+  it('a sharpshooter backs away from an enemy who gets close', () => {
+    const tw = new BotWorld(testArena);
+    const me = tw.add(0, -4, 20, { hero: heroIndex('longshot'), yaw: yawFromDir(8, 0) });
+    const foe = tw.add(1, 4, 20, { hero: heroIndex('bulwark') });
+    tw.bot(me, 1);
+    tw.run(180);
+    expect(Math.hypot(me.pos.x - foe.pos.x, me.pos.z - foe.pos.z)).toBeGreaterThan(12);
+  });
+
+  it('a debuffing support drops its field on the enemy and sets its healing note on a hurt teammate', () => {
+    const tw = new BotWorld(testArena);
+    const me = tw.add(0, -6, 20, { hero: heroIndex('hexer'), yaw: yawFromDir(12, 0) });
+    const ally = tw.add(0, -3, 22, { hero: heroIndex('bulwark') });
+    const foe = tw.add(1, 6, 20, { hero: heroIndex('bulwark') });
+    ally.health = 150;
+    const bot = tw.bot(me, 1);
+    let weakened = false, mending = false;
+    tw.run(360, () => {
+      weakened ||= hasStatus(foe, 'vulnerable');
+      mending ||= ally.statuses.some((s) => s.type === 'regen' && s.src === me.id);
+    });
+    expect(bot.info.abilityUses[0]).toBeGreaterThan(0);
+    expect(bot.info.abilityUses[1]).toBeGreaterThan(0);
+    expect(weakened).toBe(true);
+    expect(mending).toBe(true);
+    expect(foe.health).toBeLessThan(maxHealthOf(tw.env, foe)); // and sings at them besides
   });
 });
 
