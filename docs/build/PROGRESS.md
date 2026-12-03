@@ -1,5 +1,5 @@
 # Build progress
-Current phase: 4   Last gate passed: G3   Updated: 2026-12-03
+Current phase: 6   Last gate passed: G5   Updated: 2026-12-03
 
 ## Inputs
 Project ID: present (test-hero-shooter)   Deploy identity: present (keyless, probe verified)   Region: us-east1
@@ -39,19 +39,19 @@ Docker: available locally
 - [x] 3.8 Test hero defined purely as data, exercising one primitive of each kind — `heroes/sampler.ts`; runs from its definition alone (D7)
 - [x] 3.9 Presentation hooks — `vfx/hooks.ts` default visual and cue per primitive, per-ability overrides; browser test fires all twelve on two pages
 - [x] 3.10 `docs/howto/add-a-primitive.md` and `add-a-hero.md`
-- [ ] 4.1 Bulwark as data, with hero tests
-- [ ] 4.2 Skirmisher
-- [ ] 4.3 Mender, including ally targeting under the crosshair
-- [ ] 4.4 Hero select screen
-- [ ] 4.5 Practice range room with target dummies, a moving dummy and an ally dummy
-- [ ] 4.6 Apply fiction names, ability names and colours from `OWNER_INPUTS
-- [ ] 5.1 The arena as data per 5
-- [ ] 5.2 Control mode state machine
-- [ ] 5.3 Team Deathmatch state machine
-- [ ] 5.4 Match flow of 5
-- [ ] 5.5 Spawn rooms
-- [ ] 5.6 Reconnect within the grace period
-- [ ] 5.7 Functional HUD
+- [x] 4.1 Bulwark as data, with hero tests — `heroes/bulwark.ts` (Brakka Stonehull); hero tests in `heroes/coreHeroes.test.ts`
+- [x] 4.2 Skirmisher — `heroes/skirmisher.ts` (Pip Quickwater); hero tests
+- [x] 4.3 Mender, including ally targeting under the crosshair — `heroes/mender.ts` (Odalys Wren); ally under the crosshair tested, falls back to self
+- [x] 4.4 Hero select screen — `ui/matchUi.ts` hero panel (also opened with H in the spawn room); browser tests pick heroes in the match flow and in the range
+- [x] 4.5 Practice range room with target dummies, a moving dummy and an ally dummy — `maps/practiceRange.ts`, room mode `range`: two still targets, one pacing, a wounded ally, fast ultimate charge; browser test per hero uses both abilities and the ultimate
+- [x] 4.6 Apply fiction names, ability names and colours from `OWNER_INPUTS — `data/fiction.ts`, hero `display` blocks, ability names; ids unchanged; names asserted in hero select
+- [x] 5.1 The arena as data per 5 — `maps/beaconYard.ts` built from mirrored halves; symmetry, walk-every-link, 8–10 s spawn-to-point, sight lines under 40 m, platform not jumpable
+- [x] 5.2 Control mode state machine — `match/match.ts` `stepControl`: capture, hold, contest, decay, overtime, time cap; 8 unit tests
+- [x] 5.3 Team Deathmatch state machine — `stepTdm`: target, time cap, draw; unit tests
+- [x] 5.4 Match flow of 5 — `match/flow.ts` + `Room` seats: lobby, hero select, countdown, play, results, rematch; team balance and switching; one hero per team with role-filling auto pick; 19 room flow tests
+- [x] 5.5 Spawn rooms — Team-only doors, protection until leaving the room, health packs; unit tests on Beacon Yard
+- [x] 5.6 Reconnect within the grace period — Bot covers a dropped human for 30 s, token reclaims the seat, late joiner takes a bot; unit and integration tests
+- [x] 5.7 Functional HUD — Objective bar, timer, ability timers, ultimate meter, feed with names, scoreboard (Tab), results; browser tests read DOM and `window.__game`
 - [ ] 6.1 Bot brain as a pure function in `shared/bots`
 - [ ] 6.2 Combat
 - [ ] 6.3 Role behaviours
@@ -87,6 +87,8 @@ Docker: available locally
 - G0 passed 2026-12-03: verify green locally and in CI, fresh clone builds.
 - G1 passed 2026-12-03 (hard): netcode suite green; two-browser test green; deployed build passes the remote smoke.
 - G2 passed 2026-12-03 (hard): lag compensation suite green; scripted duel plays in the browser.
+- G5 passed 2026-12-03 (hard): integration tests play a full Control match (100 to 73 in about three minutes of game time) and a full Team Deathmatch from the lobby to the results over simulated links, plus a mid-match reconnect; 213 unit, 29 integration, 11 browser tests green.
+- G4 passed 2026-12-03: three kits pass hero tests; each is selectable and fully usable in the practice range (browser test per hero); deployed build updated.
 - G3 passed 2026-12-03 (hard): 144 unit, 26 integration, 6 browser tests green; D7 demonstrated; determinism hash (now including all combat) identical in Node and Chromium.
 
 ## Known issues
