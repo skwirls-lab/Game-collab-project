@@ -171,6 +171,8 @@ const ENEMY_HALF_COST = 1.15;
 const ESCAPE_LOOK = 8;
 /** Backing away from an enemy needs this much clear floor behind. */
 const BACK_ROOM = 1.5;
+/** An enemy the weapon cannot reach is run down when it is no further off than this and the way is clear. */
+const CHASE_RANGE = 12;
 const FOLLOW_SIGHT = 18;
 const FOLLOW_GAP = 3.5;
 
@@ -511,7 +513,12 @@ export const createBot = (levelIndex: number, seed: number): Bot => {
       const toTarget = yawFromDir(target.pos.x - self.pos.x, target.pos.z - self.pos.z);
       const sameLevel = Math.abs(target.pos.y - self.pos.y) < 1.2;
       const objectiveFirst = w.match.mode === 'control' && hero.role !== 'support' && !holdingPoint && walkYaw !== null && dist > range * 0.5;
-      if (holdingPoint && dist > range && dist > reach * 0.8 && sameLevel && onPoint(map, target)) {
+      // A weapon that does not reach the enemy is no use on the way past them: go and get them.
+      const chase = !holdingPoint && dist > reach * 0.9 && dist < CHASE_RANGE && sameLevel && clearWalk(env.col, self.pos, target.pos);
+      if (chase) {
+        moveYaw = toTarget;
+        side = strafe * 0.3;
+      } else if (holdingPoint && dist > range && dist > reach * 0.8 && sameLevel && onPoint(map, target)) {
         // The weapon does not reach across the point: go to them, without leaving it.
         moveYaw = toTarget;
         side = strafe * 0.4;
