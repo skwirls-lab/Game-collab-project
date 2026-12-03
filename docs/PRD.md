@@ -1,6 +1,6 @@
 # PRD: Hero Shooter Proof of Concept
 
-**Status:** Draft 3, awaiting review
+**Status:** Draft 4, approved for build
 **Working title:** TBD (set in the owner's fiction world)
 
 ## 1. Purpose
@@ -10,6 +10,10 @@ Build a small but real-feeling 3v3 hero shooter in the browser, to show the fami
 1. **Proof of feel:** movement and shooting are responsive and fair at 80–100 ms of latency, and the match plays like the genre: roles, ability kits, ultimates, an objective.
 2. **Proof of viability:** the codebase is shaped so three people's AI agents can extend it in parallel, a new hero is mostly data, and hosting costs about nothing.
 3. **Proof of fun:** it looks and sounds good enough that the first reaction is "let's make this".
+
+### Nature of this build
+
+This repository and its Firebase project are a disposable test. The fiction is invented for the test (see `docs/OWNER_INPUTS.md`) and no family-made art is used. If the PoC works, its lessons and handover notes go to a new agent building the real project in a new repository and a new Firebase project.
 
 ### Originality
 
@@ -39,7 +43,7 @@ The game uses the genre's standard systems: three roles, cooldown abilities, cha
 | D9 | Client holds 60 fps at 1080p on a mid-range laptop with integrated graphics, on the default quality setting | In-game perf overlay |
 | D10 | CI runs lint, typecheck, unit tests, a headless multi-client match and a browser smoke test on every PR, in under 10 minutes | GitHub Actions |
 | D11 | Hosting costs under $1 a month at about 20 hours of play, with budget alerts in place | Cloud billing report |
-| D12 | At least one piece of hand-drawn art from the youngest team member appears in the game | Visible in the build |
+| D12 | The art slots work: portraits, icons, emblems and posters load from image files, shown here with generated placeholders | Visible in the build; a test swaps one image |
 
 ## 3. Game scope
 
@@ -218,7 +222,7 @@ Deployment is automated and happens from phase 1 onward, so every phase is teste
 
 - A GitHub Actions workflow builds and deploys the client to Firebase Hosting and the server to Cloud Run.
 - It runs on merge to `main` and on manual trigger for any branch.
-- It authenticates with a service-account key stored as a GitHub Actions secret.
+- It authenticates without keys, using Workload Identity Federation: GitHub Actions presents a short-lived identity token that Google Cloud trusts for this repository only. No service-account key exists anywhere.
 
 ### 5.4 Outlook for the full project
 
@@ -264,7 +268,7 @@ Synthesised in code: distinct weapon sounds per hero, hit and critical confirms,
 
 ### 6.5 Hand-made art
 
-`assets/` accepts PNG drawings. Slots wired up in the PoC: hero portraits, ability and ultimate icons, team emblems, and posters or banners in the arena. Adding a drawing means dropping in a file and naming it in a data file.
+`assets/art/` holds PNG images for these slots: hero portraits, ability and ultimate icons, team emblems, and posters or banners in the arena. This PoC fills every slot with generated placeholder images. In the real project, adding a drawing means dropping in a file and naming it in a data file.
 
 ### 6.6 Fallback
 
@@ -330,14 +334,15 @@ To be completed before the build starts:
 
 1. Create a Firebase project and upgrade it to the Blaze plan
 2. Enable the Cloud Run, Cloud Build and Artifact Registry APIs in that project
-3. Create a service account with deploy rights for Firebase Hosting and Cloud Run, and add its key as a GitHub Actions secret on this repository
+3. Create a deploy service account and a Workload Identity Federation provider that lets this repository's GitHub Actions act as it, with no key
 4. Set budget alerts at $1 and $5
-5. Provide the project ID and the preferred server region, nearest to the players
-6. Provide the fiction brief: a short description of the world, the two teams or factions, and for each of the six heroes a name, a one-line identity and preferred colours. Ability names are welcome; any left blank will be proposed during the build for approval
+5. Provide the project ID, region and the two deploy identity values printed by the setup commands, in `docs/OWNER_INPUTS.md` or in chat
 
-Exact click-by-click steps for items 2–4 will be in the instructions file.
+Copy-paste commands for items 2–3 are in the instructions file, section 6.
 
 ## 12. Decisions made
 
-- The fiction's hero names and colours go in during the build.
+- The fiction is invented for this test and recorded in `docs/OWNER_INPUTS.md`; its names and colours go in during the build.
+- Deployment is keyless, because the owner's organisation forbids service-account keys.
+- No family-made art is used in this test.
 - Branch protection and auto-merge stay off until the PoC is merged, because the PoC is built in one continuous run on one branch. They are enabled when the three collaborators start working in parallel; setup steps will be in the collaboration docs.

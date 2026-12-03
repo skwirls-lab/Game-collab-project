@@ -34,6 +34,9 @@ These refine the PRD and take precedence over it.
 | Projectiles | Spawned at server time with no fast-forward. The firing client shows a cosmetic predicted projectile that is replaced by the server entity |
 | Hero ids | Internal ids are the working names in lower case (`bulwark`, `skirmisher`, `mender`, `ravager`, `longshot`, `hexer`) and never change. Display names, ability names and colours are data fields filled from `docs/OWNER_INPUTS.md` |
 | Frame-rate criterion D9 | Cannot be measured in a headless container. The build enforces the proxy budgets in section 8.4; the owner confirms D9 in the final playtest |
+| Fiction | Invented for this test and already filled in `docs/OWNER_INPUTS.md`. Use it as written |
+| Art slots (D12) | No owner art exists. Every slot is filled with a generated placeholder image, and a test proves a slot can be swapped |
+| Deploy authentication | Keyless, through Workload Identity Federation. There is no deploy secret |
 | Owner-verified criteria | D1, D9 and the subjective parts of D3 and D8 are confirmed by the owner using `docs/PLAYTEST.md`. Everything else is verified by automated checks |
 
 ## 3. Preflight
@@ -44,9 +47,7 @@ Run once at the very start, before phase 0.
 2. Read `docs/OWNER_INPUTS.md`. Record in `PROGRESS.md` which inputs are present.
 3. Confirm tooling: `node -v` is 22 or newer, `npm -v` works, `git status` is clean, and `gh api user` responds.
 4. Confirm a headless browser can render WebGL (section 8.5). If not, record it and treat visual checks as owner-verified.
-5. If the project ID or the fiction brief is blank, ask the owner **once** now, in a single message listing exactly what is missing, and say the build will proceed with defaults if they prefer. This is the only question asked before the final report. Then proceed regardless of the answer:
-   - **No project ID or deploy secret:** build and verify everything locally; skip tasks marked *deploy*; list them in the final report.
-   - **No fiction brief:** use the working names and default colours; propose names in the final report.
+5. If the project ID or either deploy identity value is blank, ask the owner **once** now, in a single message listing exactly what is missing. This is the only question asked before the final report. Then proceed regardless of the answer: without those values, build and verify everything locally, skip tasks marked *deploy*, and list them in the final report.
 6. Create `docs/build/PROGRESS.md` and `docs/build/DECISIONS.md` from the templates in section 4.2, commit, push.
 
 ## 4. Operating procedure
@@ -80,7 +81,7 @@ Run this loop until phase 9's gate passes, then produce the final report (sectio
 Current phase: <n>   Last gate passed: <Gn or none>   Updated: <date>
 
 ## Inputs
-Project ID: <present/absent>   Deploy secret: <present/absent>   Fiction brief: <present/partial/absent>
+Project ID: <present/absent>   Deploy identity: <present/absent>   Region: <value>
 
 ## Tasks
 - [x] 0.1 Monorepo scaffold — note
@@ -197,8 +198,7 @@ packages/
     main.ts
   headless/src/  Node client built on client/core, plus the in-process network harness
 assets/
-  inbox/         owner's drawings land here
-  art/           wired-in drawings
+  art/           images for the art slots (generated placeholders in this PoC)
 docs/
   PRD.md  INSTRUCTIONS.md  OWNER_INPUTS.md  ARCHITECTURE.md  PLAYTEST.md
   howto/  add-a-hero.md  add-a-primitive.md  add-art.md  collaboration.md
@@ -443,33 +443,51 @@ These are the owner's steps (PRD section 11). The build does not perform them. C
 1. Go to the Firebase console, add a project, and note the project ID.
 2. In the project's settings, upgrade to the Blaze plan and attach a billing account.
 
-**B. Enable services and create the deploy account.** Open Cloud Shell in the Google Cloud console for that project and run, replacing `PROJECT_ID`:
+**B. Enable services and set up keyless deploys.** Open Cloud Shell in the Google Cloud console for that project and run, replacing `PROJECT_ID`:
 
 ```bash
-gcloud config set project PROJECT_ID
+PROJECT_ID=PROJECT_ID
+REPO=skwirls-lab/Game-collab-project
+
+gcloud config set project "$PROJECT_ID"
+PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
+
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com \
-  artifactregistry.googleapis.com firebasehosting.googleapis.com
+  artifactregistry.googleapis.com firebasehosting.googleapis.com \
+  iamcredentials.googleapis.com sts.googleapis.com
+
 gcloud iam service-accounts create game-deployer --display-name "Game deployer"
-SA=game-deployer@PROJECT_ID.iam.gserviceaccount.com
+SA="game-deployer@$PROJECT_ID.iam.gserviceaccount.com"
 for ROLE in roles/run.admin roles/iam.serviceAccountUser roles/cloudbuild.builds.editor \
   roles/artifactregistry.admin roles/storage.admin roles/firebasehosting.admin \
   roles/serviceusage.serviceUsageConsumer; do
-  gcloud projects add-iam-policy-binding PROJECT_ID --member "serviceAccount:$SA" --role "$ROLE"
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+    --member "serviceAccount:$SA" --role "$ROLE" --condition None
 done
-gcloud iam service-accounts keys create key.json --iam-account "$SA"
-cat key.json
+
+gcloud iam workload-identity-pools create github \
+  --location global --display-name "GitHub Actions"
+gcloud iam workload-identity-pools providers create-oidc github-repo \
+  --location global --workload-identity-pool github \
+  --issuer-uri "https://token.actions.githubusercontent.com" \
+  --attribute-mapping "google.subject=assertion.sub,attribute.repository=assertion.repository" \
+  --attribute-condition "assertion.repository=='$REPO'"
+
+gcloud iam service-accounts add-iam-policy-binding "$SA" \
+  --role roles/iam.workloadIdentityUser \
+  --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/attribute.repository/$REPO"
+
+echo "Workload identity provider: projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/github/providers/github-repo"
+echo "Service account: $SA"
 ```
 
-The role list is from memory. If a deploy fails on permissions, the workflow log names the missing role.
+No key is created. The provider only accepts tokens from this one repository. The role list is from memory; if a deploy fails on permissions, the workflow log names the missing role.
 
-**C. Add the key to GitHub**
-1. In the repository: Settings → Secrets and variables → Actions → New repository secret.
-2. Name `GCP_SA_KEY`; paste the whole JSON printed above.
-3. Delete `key.json` from Cloud Shell.
+**C. Record the values.** Copy the two `echo` lines, the project ID and the region into `docs/OWNER_INPUTS.md`, or paste them in chat. None of them is secret.
+
+**Organisation policy note.** A public game server needs Cloud Run to accept unauthenticated visitors. Organisations that forbid service-account keys often also restrict public access. If the deployed server answers 403, the build tries the alternative setting (task 1.9); if that is blocked too, the owner needs a policy exception for this project.
 
 **D. Budget alerts.** Google Cloud console → Billing → Budgets & alerts → create a budget for the project with alerts at $1 and $5.
-
-**E. Record it.** Fill in `docs/OWNER_INPUTS.md`.
 
 ---
 
@@ -487,7 +505,7 @@ Legend: **∥** may be delegated in parallel. *deploy* needs deploy inputs. **Ha
 | 0.4 | Playwright set up with WebGL rendering (8.5); first smoke test | `npm run test:e2e` passes: page loads, canvas renders non-blank pixels, no console errors |
 | 0.5 | CI workflow: on every push and pull request; caches npm; runs `verify`; uploads screenshots as artifacts | CI green on GitHub for the pushed commit |
 | 0.6 | Server Dockerfile (multi-stage, production dependencies only, non-root user) and `firebase.json` for hosting the client build | `docker build` succeeds if Docker is available; otherwise the bundle starts with `node` and the Dockerfile is linted by inspection and proven in task 1.9 |
-| 0.7 | Deploy workflow (5.3 of the PRD): runs on push when the branch is `main` or the head commit message contains `[deploy]`, and on manual dispatch. Steps: authenticate with `GCP_SA_KEY`; deploy the server to Cloud Run from source with min 0, max 1 instances, 1 CPU, 512 MB, timeout 3600 s, session affinity, unauthenticated access; read the service URL; build the client with that URL; deploy to Firebase Hosting. Skips cleanly with a notice when the secret is absent | Workflow file passes a syntax check; skip path verified by a run without `[deploy]` |
+| 0.7 | Deploy workflow (5.3 of the PRD): runs on push when the branch is `main` or the head commit message contains `[deploy]`, and on manual dispatch. Steps: authenticate keylessly with `google-github-actions/auth` using the workload identity provider and service account from `OWNER_INPUTS.md` (the job needs `id-token: write` permission; the values are not secret and are written into the workflow); deploy the server to Cloud Run from source with min 0, max 1 instances, 1 CPU, 512 MB, timeout 3600 s, session affinity, unauthenticated access; read the service URL; build the client with that URL; deploy to Firebase Hosting. Skips cleanly with a notice when the identity values are absent. *Fallback:* if the Firebase CLI rejects federated credentials, serve the client's static files from the Cloud Run container and record the change | Workflow file passes a syntax check; skip path verified by a run without `[deploy]` |
 | 0.8 | `CLAUDE.md` (commands, the central rule, conventions, definition of a mergeable PR, pointers to docs) and a first `docs/ARCHITECTURE.md` | Files exist and match the repository as built |
 
 **Gate G0:** `verify` green locally and in CI; a fresh clone builds with `npm ci && npm run build`.
@@ -504,7 +522,7 @@ Legend: **∥** may be delegated in parallel. *deploy* needs deploy inputs. **Ha
 | 1.6 | `headless`: in-process network harness with virtual time and configurable latency, jitter and loss between a real `Room` and real client cores | Netcode test suite (below) passes |
 | 1.7 | Lag simulator in the client connection; net overlay; debug menu; URL parameters | Browser test: with `lag=100`, the overlay reports about 100 ms |
 | 1.8 | Browser client renders the test arena, a capsule for each remote player and a first-person camera with pointer lock | Browser test with two pages in one room: each sees the other move (via `autoplay`) |
-| 1.9 | *deploy* First deployment, plus a remote smoke script: fetch the hosted page, open a WebSocket to the server, complete `hello`/`welcome`, hold 10 seconds of snapshots | Remote smoke passes against the deployed URLs; URLs recorded in `PROGRESS.md` |
+| 1.9 | *deploy* First deployment, plus a remote smoke script: fetch the hosted page, open a WebSocket to the server, complete `hello`/`welcome`, hold 10 seconds of snapshots | Remote smoke passes against the deployed URLs; URLs recorded in `PROGRESS.md`. If the service answers 403, an organisation policy is blocking public access: redeploy with the invoker IAM check disabled; if that is also blocked, list it under "Blocked on owner" and continue locally |
 
 **Netcode test suite (all in virtual time):**
 
@@ -568,7 +586,7 @@ Legend: **∥** may be delegated in parallel. *deploy* needs deploy inputs. **Ha
 | 4.3 ∥ | Mender, including ally targeting under the crosshair | Same |
 | 4.4 | Hero select screen (functional styling), hero swap in spawn | Browser test selects each hero and uses each ability |
 | 4.5 | Practice range room with target dummies, a moving dummy and an ally dummy | Browser test loads it for each hero |
-| 4.6 | Apply fiction names and colours from `OWNER_INPUTS.md` to hero data; record proposed names for any blanks | Display names appear in hero select; ids unchanged |
+| 4.6 | Apply fiction names, ability names and colours from `OWNER_INPUTS.md` to hero, team and map data | Display names appear in hero select; ids unchanged |
 
 **Gate G4:** all three kits pass hero tests; each is playable in the practice range; CI green; deployed build updated.
 
@@ -615,7 +633,7 @@ Gameplay is frozen during this phase apart from bug fixes. Visual work uses the 
 | 7.7 | Arena art pass per 5.12, control point states | Shots from six fixed viewpoints |
 | 7.8 ∥ | Audio library and all sounds for the three heroes and shared events | A test renders each sound offline and asserts it is non-silent and not clipping |
 | 7.9 | HUD and menus restyled per 5.12; settings | Shots of every screen; browser tests still pass |
-| 7.10 | Art slots: wire any files in `assets/inbox/` to portraits, icons, emblems and posters; generate placeholders for empty slots; write `docs/howto/add-art.md` | A fixture PNG appears in a shot; criterion D12 is met if the inbox had owner art, otherwise listed for the owner |
+| 7.10 | Art slots: generate comic-styled placeholder PNGs in code (portraits rendered from the hero models, icons, emblems, posters), commit them to `assets/art/`, and load every slot from those files; write `docs/howto/add-art.md` | Every slot shows an image in the shots; a test swaps one file for a fixture and sees it in the build: criterion D12 |
 
 **Gate G7:** the review rubric (8.5) scores at least 4 on every line for every hero, the arena and the HUD; budgets met; all earlier suites pass; CI green; deployed build updated.
 
@@ -644,7 +662,7 @@ If this phase cannot be completed after the escalation in 4.3, cut the unfinishe
 | 9.6 | Docs: final `ARCHITECTURE.md`, how-tos, `docs/howto/collaboration.md` (branch protection, auto-merge, issue workflow, splitting work between three people's agents), updated `CLAUDE.md` | Accurate to the code |
 | 9.7 | `docs/PLAYTEST.md`: the owner's checklist covering D1–D12, with the deployed link, a solo script and a group script | Written |
 | 9.8 | *deploy* Final deployment and remote smoke | Passes |
-| 9.9 | Fold `docs/build/` into a short `docs/HANDOVER.md` (what was built, decisions, known issues, suggested next steps) and remove the build folder | Done |
+| 9.9 | Fold `docs/build/` into `docs/HANDOVER.md` and remove the build folder. Write it for a new agent with no context who will build the real project in a new repository: what was built, what worked, what to reuse as-is, what to redo differently, decisions and their reasons, known issues, measured numbers, and corrections to this instructions file | Done |
 
 **Gate G9:** `verify` green locally and in CI; every definition-of-done criterion is marked verified, owner-verified or cut, with evidence.
 
@@ -742,7 +760,7 @@ When G9 passes, send the owner one message containing:
 1. **Play link** and room-creation steps, or how to run locally if not deployed.
 2. **What was built**, in a few lines, with the curated screenshots.
 3. **Definition-of-done table:** each criterion marked verified, owner-verified or cut, with evidence.
-4. **Owner actions:** the `docs/PLAYTEST.md` checklist; any names proposed for approval; any setup items still blocked.
+4. **Owner actions:** the `docs/PLAYTEST.md` checklist and any setup items still blocked.
 5. **Known issues**, by severity.
 6. **Costs:** what is running, the expected monthly cost and how to shut it down.
 7. **Suggested next steps** for the three-person collaboration, pointing to `docs/howto/collaboration.md`.
