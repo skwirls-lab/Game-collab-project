@@ -1,4 +1,7 @@
+import { bulwark } from './bulwark';
+import { mender } from './mender';
 import { sampler } from './sampler';
+import { skirmisher } from './skirmisher';
 import { trainee } from './trainee';
 import type { HeroDef } from './types';
 
@@ -6,7 +9,7 @@ import type { HeroDef } from './types';
  * Every hero, in a fixed order. A hero's index here is its id on the wire, so only append.
  * The first two are engine test heroes and are never offered in hero select.
  */
-export const HEROES: readonly HeroDef[] = [trainee, sampler];
+export const HEROES: readonly HeroDef[] = [trainee, sampler, bulwark, skirmisher, mender];
 
 const TEST_HERO_IDS = new Set(['trainee', 'sampler']);
 /** Heroes players can pick. */

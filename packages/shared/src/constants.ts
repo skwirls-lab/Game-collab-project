@@ -24,7 +24,7 @@ export const RECONNECT_GRACE_TICKS = 30 * TICK_RATE;
 export const MAX_PLAYERS = 6;
 export const TEAM_SIZE = 3;
 export const MAX_ROOMS = 20;
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Convert seconds of design data to whole simulation ticks. */
 export const secToTicks = (s: number): number => Math.round(s * TICK_RATE);

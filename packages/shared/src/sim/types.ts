@@ -52,7 +52,9 @@ export type StatusType =
   | 'regen'
   | 'rapidFire'
   | 'freeAmmo'
-  | 'castSlow';
+  | 'castSlow'
+  /** Held in place (countdown, results): no movement, weapons or abilities, but free to look around. */
+  | 'hold';
 
 export const STATUS_TYPES: readonly StatusType[] = [
   'slow',
@@ -66,6 +68,7 @@ export const STATUS_TYPES: readonly StatusType[] = [
   'rapidFire',
   'freeAmmo',
   'castSlow',
+  'hold',
 ];
 
 export interface StatusInst {
@@ -181,5 +184,10 @@ export const statusMag = (p: PlayerState, type: StatusType): number => {
 };
 export const hasStatus = (p: PlayerState, type: StatusType): boolean => {
   for (const s of p.statuses) if (s.type === type) return true;
+  return false;
+};
+/** Stunned or held: the player's input does nothing but turn the view. */
+export const isDisabled = (p: PlayerState): boolean => {
+  for (const s of p.statuses) if (s.type === 'stun' || s.type === 'hold') return true;
   return false;
 };

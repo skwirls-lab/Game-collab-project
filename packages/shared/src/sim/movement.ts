@@ -2,7 +2,7 @@ import { DT } from '../constants';
 import { forwardXZ, rightXZ } from '../math/vec';
 import type { CollisionWorld } from './collision';
 import { TUNING } from './tuning';
-import { Btn, hasStatus, statusMag, type InputCmd, type PlayerState } from './types';
+import { Btn, isDisabled, statusMag, type InputCmd, type PlayerState } from './types';
 
 /** Effective move speed after statuses. */
 export const effectiveSpeed = (p: PlayerState, baseSpeed: number): number => {
@@ -17,7 +17,7 @@ export const effectiveSpeed = (p: PlayerState, baseSpeed: number): number => {
  * Returns true on the tick the player lands.
  */
 export const stepMovement = (p: PlayerState, input: InputCmd, world: CollisionWorld, baseSpeed: number): boolean => {
-  const stunned = hasStatus(p, 'stun');
+  const stunned = isDisabled(p);
   p.yaw = input.yaw;
   p.pitch = input.pitch;
 

@@ -1,6 +1,7 @@
 import { INPUT_REDUNDANCY, MAX_PLAYERS, PROTOCOL_VERSION } from '../constants';
 import { ByteReader, ByteWriter, DecodeError } from '../math/bytes';
 import { dequantAngle, dequantPos, dequantVel, quantAngle, quantPos, quantVel } from '../math/quant';
+import { MODES, PHASES, type MatchPhase, type MatchState, type ModeId } from '../match/match';
 import { ANNOUNCE_CODES, EVENT_KINDS, type GameEvent } from '../sim/events';
 import { STATUS_TYPES, type InputCmd, type PlayerState, type StatusInst } from '../sim/types';
 import { ENTITY_KINDS, type Entity, type EntityKind } from '../sim/world';
@@ -16,6 +17,8 @@ export const Msg = {
   Ping: 5,
   Pong: 6,
   Reject: 7,
+  Command: 8,
+  Roster: 9,
 } as const;
 
 export interface HelloMsg {
@@ -28,6 +31,8 @@ export interface HelloMsg {
   token: number;
   /** Requested hero id, or empty for the room's default. */
   hero: string;
+  /** Mode for a room this Hello creates: a `ModeId`, or empty for the server's default. Ignored when joining. */
+  mode: string;
 }
 export interface WelcomeMsg {
   type: typeof Msg.Welcome;
@@ -55,6 +60,76 @@ export interface PongMsg {
   /** Fractional server tick when the pong was sent. */
   serverTick: number;
 }
+/** Lobby and match requests. `arg` depends on the command. */
+export const Cmd = {
+  /** Leave the lobby for hero select. */
+  Start: 1,
+  /** arg 1 = ready, 0 = not ready (hero select). */
+  Ready: 2,
+  /** arg = hero index. Honoured in hero select, in the spawn room or while waiting to respawn. */
+  Hero: 3,
+  /** arg = team (lobby only). */
+  Team: 4,
+  /** arg = index into MODES (lobby only; control or tdm). */
+  Mode: 5,
+  /** arg = bot difficulty 0..2 (lobby only). */
+  BotLevel: 6,
+} as const;
+export interface CommandMsg {
+  type: typeof Msg.Command;
+  cmd: number;
+  arg: number;
+}
+
+/** One line of the lobby list and scoreboard. */
+export interface RosterEntry {
+  id: number;
+  team: number;
+  bot: boolean;
+  ready: boolean;
+  connected: boolean;
+  /** Chosen hero index, or -1 before a pick. */
+  hero: number;
+  name: string;
+  kills: number;
+  deaths: number;
+  damage: number;
+  healing: number;
+}
+export interface RosterMsg {
+  type: typeof Msg.Roster;
+  botLevel: number;
+  entries: RosterEntry[];
+}
+
+/** The match as clients see it. */
+export interface MatchView {
+  mode: ModeId;
+  phase: MatchPhase;
+  phaseTicks: number;
+  playTicks: number;
+  /** Control: progress in percent (two decimals). Deathmatch: eliminations. */
+  score: [number, number];
+  owner: number;
+  capTeam: number;
+  /** 0..1 in steps of 1/255. */
+  capProgress: number;
+  contested: boolean;
+  overtime: boolean;
+  winner: number;
+  /** Bit i set while health pack i is available. */
+  packs: number;
+}
+
+export const matchViewOf = (m: MatchState, packs: readonly number[]): MatchView => {
+  let mask = 0;
+  for (let i = 0; i < packs.length && i < 8; i++) if (packs[i] === 0) mask |= 1 << i;
+  return {
+    mode: m.mode, phase: m.phase, phaseTicks: m.phaseTicks, playTicks: m.playTicks, score: m.score, owner: m.owner, capTeam: m.capTeam,
+    capProgress: m.capProgress, contested: m.contested, overtime: m.overtime, winner: m.winner, packs: mask,
+  };
+};
+
 export interface RejectMsg {
   type: typeof Msg.Reject;
   reason: string;
@@ -124,10 +199,11 @@ export interface SnapshotMsg {
    */
   eventBase: number;
   events: GameEvent[];
+  match: MatchView;
 }
 
-export type ClientMsg = HelloMsg | InputMsg | PingMsg;
-export type ServerMsg = WelcomeMsg | SnapshotMsg | PongMsg | RejectMsg;
+export type ClientMsg = HelloMsg | InputMsg | PingMsg | CommandMsg;
+export type ServerMsg = WelcomeMsg | SnapshotMsg | PongMsg | RejectMsg | RosterMsg;
 
 // ---------------------------------------------------------------------------------------------
 // Input quantisation. The client must simulate with exactly the values the server will decode.
@@ -154,9 +230,21 @@ export const quantizeInput = (c: InputCmd): InputCmd => ({
 // Encoding
 // ---------------------------------------------------------------------------------------------
 const w = new ByteWriter(1024);
+const u16c = (v: number): number => (v < 0 ? 0 : v > 65535 ? 65535 : Math.round(v));
 
-export const encodeHello = (m: Omit<HelloMsg, 'type' | 'version' | 'hero'> & { hero?: string }): Uint8Array =>
-  w.reset().u8(Msg.Hello).u8(PROTOCOL_VERSION).str(m.name).str(m.room).u32(m.token).str(m.hero ?? '').finish();
+export const encodeHello = (m: Omit<HelloMsg, 'type' | 'version' | 'hero' | 'mode'> & { hero?: string; mode?: string }): Uint8Array =>
+  w.reset().u8(Msg.Hello).u8(PROTOCOL_VERSION).str(m.name).str(m.room).u32(m.token).str(m.hero ?? '').str(m.mode ?? '').finish();
+
+export const encodeCommand = (cmd: number, arg = 0): Uint8Array => w.reset().u8(Msg.Command).u8(cmd).i8(arg).finish();
+
+export const encodeRoster = (m: Omit<RosterMsg, 'type'>): Uint8Array => {
+  w.reset().u8(Msg.Roster).u8(m.botLevel).u8(m.entries.length);
+  for (const e of m.entries) {
+    w.u8(e.id).u8((e.team & 1) | (e.bot ? 2 : 0) | (e.ready ? 4 : 0) | (e.connected ? 8 : 0)).i8(e.hero).str(e.name);
+    w.u8(Math.min(255, e.kills)).u8(Math.min(255, e.deaths)).u16(u16c(e.damage)).u16(u16c(e.healing));
+  }
+  return w.finish();
+};
 
 export const encodeWelcome = (m: Omit<WelcomeMsg, 'type'>): Uint8Array =>
   w.reset().u8(Msg.Welcome).u8(m.playerId).u32(m.tick).str(m.room).u32(m.token).str(m.mapId).finish();
@@ -233,7 +321,6 @@ const writeView = (v: PlayerView): void => {
   w.u8(v.ultPct).u16(v.statusMask).u8(v.shotSeq).u8(v.charge);
 };
 
-const u16c = (v: number): number => (v < 0 ? 0 : v > 65535 ? 65535 : Math.round(v));
 const writePos = (p: { x: number; y: number; z: number }): void => {
   w.u16(quantPos(p.x)).u16(quantPos(p.y)).u16(quantPos(p.z));
 };
@@ -300,6 +387,11 @@ export const encodeSnapshot = (m: Omit<SnapshotMsg, 'type' | 'entities'> & { ent
     w.u32(m.eventBase);
     for (let i = 0; i < nv; i++) writeEvent(m.events[i]!);
   }
+  const t = m.match;
+  w.u8(PHASES.indexOf(t.phase) | (MODES.indexOf(t.mode) << 3)).u16(u16c(t.phaseTicks)).u16(u16c(t.playTicks));
+  w.u16(u16c(t.score[0] * 100)).u16(u16c(t.score[1] * 100));
+  w.u8((t.owner + 1) | ((t.capTeam + 1) << 2) | (t.contested ? 0x10 : 0) | (t.overtime ? 0x20 : 0));
+  w.u8(Math.max(0, Math.min(255, Math.round(t.capProgress * 255)))).i8(t.winner).u8(t.packs);
   return w.finish();
 };
 
@@ -446,8 +538,10 @@ export const decodeClientMsg = (data: Uint8Array): ClientMsg => {
   switch (type) {
     case Msg.Hello: {
       const version = r.u8();
-      return { type, version, name: r.str(), room: r.str(), token: r.u32(), hero: r.str() };
+      return { type, version, name: r.str(), room: r.str(), token: r.u32(), hero: r.str(), mode: r.str() };
     }
+    case Msg.Command:
+      return { type, cmd: r.u8(), arg: r.i8() };
     case Msg.Input: {
       const ackEvent = r.u32();
       const n = r.u8();
@@ -504,7 +598,35 @@ export const decodeServerMsg = (data: Uint8Array): ServerMsg => {
         eventBase = r.u32();
         for (let i = 0; i < nv; i++) events.push(readEvent(r));
       }
-      return { type, tick, inputMargin, self, players, entities, eventBase, events };
+      const a = r.u8();
+      const phase = PHASES[a & 7];
+      const mode = MODES[a >> 3];
+      if (!phase || !mode) throw new DecodeError('bad match state');
+      const phaseTicks = r.u16();
+      const playTicks = r.u16();
+      const score: [number, number] = [r.u16() / 100, r.u16() / 100];
+      const f = r.u8();
+      const match: MatchView = {
+        mode, phase, phaseTicks, playTicks, score,
+        owner: (f & 3) - 1, capTeam: ((f >> 2) & 3) - 1, contested: (f & 0x10) !== 0, overtime: (f & 0x20) !== 0,
+        capProgress: r.u8() / 255, winner: r.i8(), packs: r.u8(),
+      };
+      return { type, tick, inputMargin, self, players, entities, eventBase, events, match };
+    }
+    case Msg.Roster: {
+      const botLevel = r.u8();
+      const n = r.u8();
+      if (n > MAX_PLAYERS) throw new DecodeError('too many roster entries');
+      const entries: RosterEntry[] = [];
+      for (let i = 0; i < n; i++) {
+        const id = r.u8();
+        const fl = r.u8();
+        entries.push({
+          id, team: fl & 1, bot: (fl & 2) !== 0, ready: (fl & 4) !== 0, connected: (fl & 8) !== 0, hero: r.i8(), name: r.str(),
+          kills: r.u8(), deaths: r.u8(), damage: r.u16(), healing: r.u16(),
+        });
+      }
+      return { type, botLevel, entries };
     }
     default:
       throw new DecodeError(`unknown server message type ${type}`);

@@ -1,7 +1,7 @@
 import {
   DecodeError, INPUT_MARGIN_TARGET, INPUT_REDUNDANCY, INTERP_DELAY_TICKS, Msg, TICK_MS, clonePlayerState, decodeServerMsg,
-  encodeHello, encodeInput, encodePing, lerp, lerpAngle, quantizeInput, repeatInput, stepPlayer,
-  type EntityView, type GameEvent, type InputCmd, type Intent, type PlayerState, type PlayerView, type ServerMsg, type SimEnv, type SnapshotMsg, type Vec3,
+  encodeCommand, encodeHello, encodeInput, encodePing, lerp, lerpAngle, quantizeInput, repeatInput, stepPlayer,
+  type EntityView, type GameEvent, type MatchView, type RosterEntry, type InputCmd, type Intent, type PlayerState, type PlayerView, type ServerMsg, type SimEnv, type SnapshotMsg, type Vec3,
 } from '@game/shared';
 
 /** What the embedding (browser input, a bot, a test script) supplies each simulation tick. */
@@ -23,6 +23,8 @@ export interface NetClientOptions {
   token?: number;
   /** Requested hero id. */
   hero?: string;
+  /** Mode for a room this client creates (`control`, `tdm`, `range`, `free`); empty for the server's default. */
+  mode?: string;
 }
 
 export interface NetMetrics {
@@ -81,6 +83,11 @@ export class NetClient {
   private readonly sampleInput: (tick: number) => RawInput;
   private readonly name: string;
   private readonly hero: string;
+  private readonly mode: string;
+  /** Everyone in the room, as last told by the server. */
+  roster: RosterEntry[] = [];
+  botLevel = 1;
+  onRoster: ((entries: RosterEntry[]) => void) | null = null;
 
   // Clock: serverTick(now) = now / TICK_MS + offset
   private offset = 0;
@@ -126,6 +133,7 @@ export class NetClient {
     this.sampleInput = opts.sampleInput;
     this.name = opts.name;
     this.hero = opts.hero ?? '';
+    this.mode = opts.mode ?? '';
     this.roomCode = opts.room;
     this.token = opts.token ?? 0;
   }
@@ -134,7 +142,17 @@ export class NetClient {
   start(now: number): void {
     this.state = 'connecting';
     this.lastNow = now;
-    this.send(encodeHello({ name: this.name, room: this.roomCode, token: this.token, hero: this.hero }));
+    this.send(encodeHello({ name: this.name, room: this.roomCode, token: this.token, hero: this.hero, mode: this.mode }));
+  }
+
+  /** Send a lobby or match request (see `Cmd`). */
+  command(cmd: number, arg = 0): void {
+    if (this.state === 'joined') this.send(encodeCommand(cmd, arg));
+  }
+
+  /** The match as of the latest snapshot. */
+  get match(): MatchView | null {
+    return this.latest?.match ?? null;
   }
 
   private send(data: Uint8Array): void {
@@ -238,6 +256,11 @@ export class NetClient {
         break;
       case Msg.Snapshot:
         this.onSnapshotMsg(msg, now);
+        break;
+      case Msg.Roster:
+        this.roster = msg.entries;
+        this.botLevel = msg.botLevel;
+        this.onRoster?.(msg.entries);
         break;
     }
   }

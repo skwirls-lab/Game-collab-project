@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import { initPhysics, testArena } from '@game/shared';
+import { initPhysics } from '@game/shared';
 import type { WebSocket } from 'ws';
 import { createApp } from './app';
 import { RoomManager } from './room/manager';
@@ -13,7 +13,7 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS ?? '')
 const main = async (): Promise<void> => {
   await initPhysics();
   const manager = new RoomManager({
-    map: testArena,
+    defaultMode: 'control',
     now: () => performance.now(),
     random: () => randomInt(0, 2 ** 31) / 2 ** 31,
   });

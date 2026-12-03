@@ -15,6 +15,8 @@ export interface SimClientOptions {
   seed?: number;
   /** Hero id to join as. */
   hero?: string;
+  /** Reconnect token from an earlier connection. */
+  token?: number;
 }
 
 /** A complete client (real NetClient, real protocol) attached to the room through a simulated link. */
@@ -64,6 +66,14 @@ export class SimClient {
     Object.assign(this.up.settings, lag);
   }
 
+  /** Close the connection, as a closed tab or a dead network would. */
+  disconnect(): void {
+    if (this.conn) this.harness.room.leave(this.conn);
+    this.conn = null;
+    const i = this.harness.clients.indexOf(this);
+    if (i >= 0) this.harness.clients.splice(i, 1);
+  }
+
   /** Drop everything in both directions for `ms` from now. */
   outage(ms: number): void {
     this.up.outageUntil = this.down.outageUntil = this.harness.timeMs + ms;
@@ -105,6 +115,7 @@ export class Harness {
   readonly room: Room;
   readonly clients: SimClient[] = [];
   private nextTickAt = TICK_MS;
+  private nextIndex = 0;
   /** Called after each server tick. */
   onServerTick: ((room: Room) => void) | null = null;
 
@@ -115,9 +126,9 @@ export class Harness {
   }
 
   addClient(opts: SimClientOptions = {}): SimClient {
-    const c = new SimClient(this, this.clients.length, opts);
+    const c = new SimClient(this, this.nextIndex++, opts);
     // The join itself is not subject to lag: connection set-up is outside what these tests measure.
-    c.conn = this.room.join({ send: (data) => c.down.send(data, this.timeMs), close: () => (c.conn = null) }, opts.name ?? 'client', opts.hero);
+    c.conn = this.room.join({ send: (data) => c.down.send(data, this.timeMs), close: () => (c.conn = null) }, opts.name ?? `client${c.index}`, opts.hero, opts.token);
     if (!c.conn) throw new Error('room full');
     c.net.state = 'connecting';
     c.nextFrameAt = this.timeMs;

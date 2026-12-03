@@ -1,6 +1,7 @@
 import { HEROES } from '../heroes/registry';
 import type { HeroDef } from '../heroes/types';
 import type { MapDef } from '../maps/types';
+import { newMatch, type MatchState, type ModeId } from '../match/match';
 import type { Vec3 } from '../math/vec';
 import { createCollisionWorld, type CollisionWorld } from './collision';
 import type { GameEvent } from './events';
@@ -70,9 +71,13 @@ export interface WorldState {
   events: GameEvent[];
   /** When false, dead players stay dead until the mode respawns them. */
   autoRespawn: boolean;
+  match: MatchState;
+  /** Practice range: the ally dummy kept wounded so healing can be tried (-1: none), and its timer. */
+  woundedDummy: number;
+  woundedTicks: number;
 }
 
-export const newWorld = (): WorldState => ({
+export const newWorld = (mode: ModeId = 'free'): WorldState => ({
   tick: 0,
   players: [],
   entities: [],
@@ -81,6 +86,9 @@ export const newWorld = (): WorldState => ({
   stats: {},
   events: [],
   autoRespawn: true,
+  match: newMatch(mode),
+  woundedDummy: -1,
+  woundedTicks: 0,
 });
 
 export const findPlayer = (w: WorldState, id: number): PlayerState | undefined => {

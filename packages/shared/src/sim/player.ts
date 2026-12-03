@@ -5,7 +5,7 @@ import { addStatus, removeStatus } from './combat';
 import { SLOT_PRIMARY } from './events';
 import { stepMovement } from './movement';
 import { TUNING } from './tuning';
-import { Btn, SLOT_ABILITY1, SLOT_ABILITY2, SLOT_NONE, SLOT_ULTIMATE, hasStatus, statusMag, type InputCmd, type PlayerState } from './types';
+import { Btn, SLOT_ABILITY1, SLOT_ABILITY2, SLOT_NONE, SLOT_ULTIMATE, hasStatus, isDisabled, statusMag, type InputCmd, type PlayerState } from './types';
 import type { SimEnv } from './world';
 
 /**
@@ -55,7 +55,7 @@ export const stepPlayer = (p: PlayerState, input: InputCmd, env: SimEnv): readon
   if (p.fireTicks > 0) p.fireTicks--;
   if (p.reloadTicks > 0 && --p.reloadTicks === 0) p.ammo = hero.primary.ammo;
 
-  const stunned = hasStatus(p, 'stun');
+  const stunned = isDisabled(p);
   // Aim is applied before abilities so that anything cast this tick uses this tick's view.
   p.yaw = input.yaw;
   p.pitch = input.pitch;

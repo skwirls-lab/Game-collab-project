@@ -136,7 +136,7 @@ describe('room', () => {
 describe('room manager', () => {
   const manager = (): RoomManager => {
     let r = 0.1;
-    return new RoomManager({ map: testArena, now: () => 0, random: () => (r = (r * 7.13 + 0.31) % 1) });
+    return new RoomManager({ defaultMode: 'free', now: () => 0, random: () => (r = (r * 7.13 + 0.31) % 1) });
   };
 
   it('creates a room on an empty code and joins by code', () => {

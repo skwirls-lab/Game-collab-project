@@ -4,17 +4,20 @@ import { DecodeError } from '../math/bytes';
 import { Prng } from '../math/prng';
 import type { GameEvent } from '../sim/events';
 import { newPlayerState, type InputCmd } from '../sim/types';
+import { newMatch } from '../match/match';
 import {
-  decodeClientMsg, decodeServerMsg, encodeHello, encodeInput, encodePing, encodePong, encodeReject,
+  Cmd, decodeClientMsg, decodeServerMsg, encodeCommand, encodeHello, encodeRoster, matchViewOf, type MatchView, type RosterEntry, encodeInput, encodePing, encodePong, encodeReject,
   encodeSnapshot, encodeWelcome, MAX_EVENTS_PER_SNAPSHOT, Msg, quantizeInput, viewOf, type EntityView, type SnapshotMsg,
 } from './protocol';
 
+const MATCH = matchViewOf(newMatch('free'), []);
 const cmd = (tick: number, over: Partial<InputCmd> = {}): InputCmd =>
   quantizeInput({ tick, moveX: 0.3, moveZ: -1, yaw: 1.234, pitch: -0.4, buttons: 5, viewTick: tick - 9.37, ...over });
 
 describe('protocol round trips', () => {
   it('hello / welcome / reject / ping / pong', () => {
-    expect(decodeClientMsg(encodeHello({ name: 'Pip', room: 'ABCD', token: 77, hero: 'mender' }))).toEqual({ type: Msg.Hello, version: PROTOCOL_VERSION, name: 'Pip', room: 'ABCD', token: 77, hero: 'mender' });
+    expect(decodeClientMsg(encodeHello({ name: 'Pip', room: 'ABCD', token: 77, hero: 'mender', mode: 'tdm' }))).toEqual({ type: Msg.Hello, version: PROTOCOL_VERSION, name: 'Pip', room: 'ABCD', token: 77, hero: 'mender', mode: 'tdm' });
+    expect(decodeClientMsg(encodeCommand(Cmd.Hero, 5))).toEqual({ type: Msg.Command, cmd: Cmd.Hero, arg: 5 });
     expect(decodeServerMsg(encodeWelcome({ playerId: 3, tick: 123456, room: 'ABCD', token: 9, mapId: 'test-arena' }))).toEqual({
       type: Msg.Welcome, playerId: 3, tick: 123456, room: 'ABCD', token: 9, mapId: 'test-arena',
     });
@@ -56,7 +59,7 @@ describe('protocol round trips', () => {
     p.castSlot = 2;
     p.castTicks = 30;
     p.shotSeq = 70000;
-    const snap: Omit<SnapshotMsg, 'type'> = { tick: 5000, inputMargin: 2, self: p, players: [viewOf(p, 1000, 0)], entities: [], eventBase: 0, events: [] };
+    const snap: Omit<SnapshotMsg, 'type'> = { tick: 5000, inputMargin: 2, self: p, players: [viewOf(p, 1000, 0)], entities: [], eventBase: 0, events: [], match: MATCH };
     const out = decodeServerMsg(encodeSnapshot(snap)) as SnapshotMsg;
     expect(out.tick).toBe(5000);
     expect(out.inputMargin).toBe(2);
@@ -82,8 +85,8 @@ describe('protocol round trips', () => {
 
   it('a full 3v3 snapshot stays small', () => {
     const players = Array.from({ length: 6 }, (_, i) => newPlayerState(i, i % 2));
-    const bytes = encodeSnapshot({ tick: 1, inputMargin: 0, self: players[0]!, players: players.map((p) => viewOf(p, 1000, 0)), entities: [], eventBase: 0, events: [] });
-    expect(bytes.byteLength).toBeLessThan(260);
+    const bytes = encodeSnapshot({ tick: 1, inputMargin: 0, self: players[0]!, players: players.map((p) => viewOf(p, 1000, 0)), entities: [], eventBase: 0, events: [], match: MATCH });
+    expect(bytes.byteLength).toBeLessThan(275);
   });
 });
 
@@ -103,7 +106,7 @@ const EVENTS: GameEvent[] = [
 
 describe('entities and events on the wire', () => {
   it('every event kind and an entity survive a round trip', () => {
-    const out = decodeServerMsg(encodeSnapshot({ tick: 3, inputMargin: 0, self: null, players: [], entities: [ENT], eventBase: 41, events: EVENTS })) as SnapshotMsg;
+    const out = decodeServerMsg(encodeSnapshot({ tick: 3, inputMargin: 0, self: null, players: [], entities: [ENT], eventBase: 41, events: EVENTS, match: MATCH })) as SnapshotMsg;
     expect(out.eventBase).toBe(41);
     expect(out.events).toEqual(EVENTS);
     const e = out.entities[0]!;
@@ -113,8 +116,35 @@ describe('entities and events on the wire', () => {
 
   it('carries at most the per-snapshot limit of events', () => {
     const many = Array.from({ length: 60 }, (): GameEvent => ({ kind: 'respawn', player: 1 }));
-    const out = decodeServerMsg(encodeSnapshot({ tick: 3, inputMargin: 0, self: null, players: [], entities: [], eventBase: 1, events: many })) as SnapshotMsg;
+    const out = decodeServerMsg(encodeSnapshot({ tick: 3, inputMargin: 0, self: null, players: [], entities: [], eventBase: 1, events: many, match: MATCH })) as SnapshotMsg;
     expect(out.events.length).toBe(MAX_EVENTS_PER_SNAPSHOT);
+  });
+});
+
+describe('match state and roster on the wire', () => {
+  it('the match block survives a round trip', () => {
+    const match: MatchView = {
+      mode: 'control', phase: 'playing', phaseTicks: 0, playTicks: 12345, score: [42.59, 99], owner: 1, capTeam: 0,
+      capProgress: 0.6, contested: true, overtime: true, winner: -1, packs: 0b10,
+    };
+    const out = decodeServerMsg(encodeSnapshot({ tick: 3, inputMargin: 0, self: null, players: [], entities: [], eventBase: 0, events: [], match })) as SnapshotMsg;
+    expect({ ...out.match, capProgress: 0 }).toEqual({ ...match, capProgress: 0 });
+    expect(out.match.capProgress).toBeCloseTo(0.6, 2);
+    const done: MatchView = { ...match, mode: 'tdm', phase: 'results', phaseTicks: 900, score: [20, 17], owner: -1, capTeam: -1, contested: false, overtime: false, winner: 2, capProgress: 0, packs: 3 };
+    expect((decodeServerMsg(encodeSnapshot({ tick: 3, inputMargin: 0, self: null, players: [], entities: [], eventBase: 0, events: [], match: done })) as SnapshotMsg).match).toEqual(done);
+  });
+
+  it('matchViewOf marks available packs', () => {
+    expect(matchViewOf(newMatch('control'), [0, 120]).packs).toBe(1);
+  });
+
+  it('the roster survives a round trip', () => {
+    const entries: RosterEntry[] = [
+      { id: 0, team: 0, bot: false, ready: true, connected: true, hero: 4, name: 'Pip', kills: 7, deaths: 2, damage: 4321, healing: 0 },
+      { id: 5, team: 1, bot: true, ready: false, connected: false, hero: -1, name: 'Bot Odalys', kills: 0, deaths: 300, damage: 99999, healing: 1500 },
+    ];
+    const out = decodeServerMsg(encodeRoster({ botLevel: 2, entries }));
+    expect(out).toEqual({ type: Msg.Roster, botLevel: 2, entries: [entries[0], { ...entries[1], deaths: 255, damage: 65535 }] });
   });
 });
 
@@ -136,8 +166,10 @@ describe('protocol rejects malformed data', () => {
       encodeHello({ name: 'x', room: 'ABCD', token: 1 }),
       encodeInput([cmd(50), cmd(49)], 3),
       encodePing(5),
-      encodeSnapshot({ tick: 9, inputMargin: 1, self: newPlayerState(0, 0), players: [viewOf(newPlayerState(1, 1), 100, 0)], entities: [ENT], eventBase: 7, events: EVENTS }),
+      encodeSnapshot({ tick: 9, inputMargin: 1, self: newPlayerState(0, 0), players: [viewOf(newPlayerState(1, 1), 100, 0)], entities: [ENT], eventBase: 7, events: EVENTS, match: MATCH }),
       encodePong(1, 2),
+      encodeCommand(Cmd.Team, 1),
+      encodeRoster({ botLevel: 1, entries: [{ id: 1, team: 1, bot: true, ready: false, connected: true, hero: 2, name: 'Bot', kills: 1, deaths: 2, damage: 3, healing: 4 }] }),
     ];
     let decoded = 0;
     for (let i = 0; i < 20000; i++) {

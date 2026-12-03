@@ -210,7 +210,10 @@ export const spawnPlayer = (ctx: SimCtx, p: PlayerState): void => {
   const env = ctx.env;
   const hero = env.heroes[p.hero]!;
   const spawns = env.map.spawns.filter((s) => s.team === p.team);
-  const s = spawns[(p.id >> 1) % spawns.length]!;
+  // Teammates take the spawn points in id order.
+  let rank = 0;
+  for (const o of ctx.w.players) if (o.team === p.team && o.id < p.id) rank++;
+  const s = spawns[rank % spawns.length]!;
   p.alive = true;
   p.pos = { ...s.pos };
   p.vel = { x: 0, y: 0, z: 0 };

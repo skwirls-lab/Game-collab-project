@@ -1,11 +1,12 @@
 import {
-  DecodeError, MAX_ROOMS, Msg, PROTOCOL_VERSION, TICK_MS, createEnv, decodeClientMsg, encodeReject,
-  type MapDef, type SimEnv,
+  DecodeError, MAX_ROOMS, MODES, Msg, PROTOCOL_VERSION, TICK_MS, createEnv, decodeClientMsg, encodeReject, mapForMode,
+  type ModeId, type SimEnv,
 } from '@game/shared';
 import { Room, type Conn, type Transport } from './room';
 
 export interface ManagerOptions {
-  map: MapDef;
+  /** Mode of rooms whose creator names none. */
+  defaultMode?: ModeId;
   now: () => number;
   /** Uniform random float in [0,1); used for room codes and tokens only, never for gameplay. */
   random: () => number;
@@ -16,12 +17,20 @@ const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 /** Owns every room in the process and routes new connections to them. */
 export class RoomManager {
   readonly rooms = new Map<string, Room>();
-  private readonly env: SimEnv;
+  /** One environment per map: collision worlds are immutable, so rooms share them. */
+  private readonly envs = new Map<string, SimEnv>();
   private timer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(private readonly opts: ManagerOptions) {
-    // The collision world is immutable, so every room shares one.
-    this.env = createEnv(opts.map);
+  constructor(private readonly opts: ManagerOptions) {}
+
+  private envFor(mode: ModeId): SimEnv {
+    const map = mapForMode(mode);
+    let env = this.envs.get(map.id);
+    if (!env) {
+      env = createEnv(map);
+      this.envs.set(map.id, env);
+    }
+    return env;
   }
 
   private newCode(): string {
@@ -32,10 +41,11 @@ export class RoomManager {
     }
   }
 
-  createRoom(code = this.newCode()): Room {
+  createRoom(code = this.newCode(), mode: ModeId = this.opts.defaultMode ?? 'control'): Room {
     const room = new Room({
       code,
-      env: this.env,
+      mode,
+      env: this.envFor(mode),
       now: this.opts.now,
       randomToken: () => (Math.floor(this.opts.random() * 0xfffffffe) + 1) >>> 0,
     });
@@ -66,9 +76,10 @@ export class RoomManager {
           if (code && !target && !/^[A-Z]{4}$/.test(code)) return reject('bad room code');
           if (!target) {
             if (this.rooms.size >= MAX_ROOMS) return reject('server full');
-            target = this.createRoom(code || undefined);
+            const mode = MODES.find((m) => m === msg.mode);
+            target = this.createRoom(code || undefined, mode);
           }
-          const joined = target.join(transport, msg.name.slice(0, 16) || 'Player', msg.hero);
+          const joined = target.join(transport, msg.name.slice(0, 16) || 'Player', msg.hero, msg.token);
           if (!joined) return reject('room full');
           room = target;
           conn = joined;
@@ -89,7 +100,11 @@ export class RoomManager {
 
   /** Step every room once. */
   stepAll(): void {
-    for (const room of this.rooms.values()) room.step();
+    for (const room of this.rooms.values()) {
+      room.step();
+      // A room kept open for someone to reconnect to is closed once nobody can come back.
+      if (room.isEmpty) this.rooms.delete(room.code);
+    }
   }
 
   /** Run rooms in real time with a drift-corrected fixed step. */
