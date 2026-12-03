@@ -32,8 +32,14 @@ test('mouse: a real click in the game view reaches the game and asks for the mou
   if (locked) {
     await expect(page.getByTestId('click-hint')).toBeHidden();
     const before = await game<{ yaw: number; pitch: number }>(page, 'look');
-    await page.mouse.move(CENTER.x + 120, CENTER.y + 40, { steps: 6 });
-    await page.waitForFunction((yaw) => (window as any).__game.look.yaw !== yaw, before.yaw);
+    // Keep moving until the view turns: the first moves after a lock is granted can arrive before the
+    // browser reports movement for them.
+    let dx = 0;
+    await expect.poll(async () => {
+      dx += 40;
+      await page.mouse.move(CENTER.x + dx, CENTER.y + 40, { steps: 4 });
+      return (await game<{ yaw: number }>(page, 'look')).yaw;
+    }).not.toBe(before.yaw);
     const shots = await game<number>(page, 'self.shotSeq');
     await page.mouse.down();
     await page.waitForFunction((n) => (window as any).__game.self.shotSeq > n, shots);
