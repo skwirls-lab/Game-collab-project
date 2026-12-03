@@ -1,78 +1,124 @@
 # PRD: Hero Shooter Proof of Concept
 
-**Status:** Draft 1, awaiting review
-**Working title:** TBD (set in the user's fiction world)
+**Status:** Draft 2, awaiting review
+**Working title:** TBD (set in the owner's fiction world)
 
 ## 1. Purpose
 
-Prove that a three.js browser game with an authoritative server can deliver a competitive hero shooter that *feels fair* over the real internet, and that the codebase is shaped so three people's AI agents can extend it in parallel.
+Build a small but real-feeling 3v3 hero shooter in the browser, to show the family team what this project can be. It is a proof of three things at once:
 
-The proof of concept (PoC) answers four questions:
+1. **Proof of feel:** movement and shooting are responsive and fair at 80–100 ms of latency, and the match plays like the genre: roles, ability kits, ultimates, an objective.
+2. **Proof of viability:** the codebase is shaped so three people's AI agents can extend it in parallel, a new hero is mostly data, and hosting costs about nothing.
+3. **Proof of fun:** it looks and sounds good enough that the first reaction is "let's make this".
 
-1. **Feel:** does shooting and moving feel responsive and fair at 80–100 ms of latency?
-2. **Framework:** can a new hero be added as data plus composed ability primitives, without touching netcode?
-3. **Cost:** can it be hosted for $0 a month at family-playtest scale?
-4. **Workflow:** do CI and automated tests catch regressions well enough that agent PRs can merge without human review?
+### Originality
+
+The game uses the genre's standard systems: three roles, cooldown abilities, charge-based ultimates, a control-point mode. Heroes, kits, map and visual style are original compositions of common archetypes. No specific hero, map, name or look is copied from an existing game.
 
 ### Non-goals for the PoC
 
-- Final art, animation, audio or the fiction's real names
+- The fiction's final names, story and art direction
 - Accounts, matchmaking, progression, stats, cosmetics
-- More than one map or one game mode
+- More than one map
 - Mobile, gamepad or console support
 - Anti-cheat beyond server authority
 - Public release
 
 ## 2. Definition of done
 
-The PoC is done when all of these hold:
-
 | # | Criterion | How it is verified |
 |---|---|---|
-| D1 | Two to four humans join the same match from a shared link, on different networks | Manual playtest on the deployed build |
-| D2 | A full match plays start to finish: pick hero, fight, respawn, win screen, rematch | Manual playtest; automated headless match |
-| D3 | With 100 ms simulated round-trip latency and 2% packet delay spikes, own movement has no visible rubber-banding and hits register on what the shooter saw | Automated netcode tests; manual playtest using the built-in lag simulator |
-| D4 | Three heroes with distinct play styles are selectable, each with a primary weapon and one ability | Automated ability tests; manual playtest |
-| D5 | One person can test alone by filling empty slots with bots | Manual; automated bot match |
-| D6 | A fourth hero can be added by creating one data file and no changes to netcode or server loop | Demonstrated by a scripted test hero in CI |
-| D7 | Client holds 60 fps at 1080p on a mid-range laptop with integrated graphics | Manual check with the in-game perf overlay |
-| D8 | CI runs lint, typecheck, unit tests, a headless multi-client match and a browser smoke test on every PR, in under 10 minutes | GitHub Actions |
-| D9 | Deployed cost is $0 a month at about 20 hours of play, with billing alerts in place | Cloud billing report |
-| D10 | At least one piece of hand-drawn art from the youngest team member appears in the game | Visible in the build |
+| D1 | Up to six humans join one match from a shared link, on different networks | Playtest on the deployed build |
+| D2 | A full match plays start to finish: join, pick hero, fight over the objective, respawn, win screen, rematch | Playtest; automated headless match |
+| D3 | With 100 ms simulated round-trip latency and jitter, own movement shows no visible rubber-banding and hits register on what the shooter saw | Automated netcode tests; playtest with the built-in lag simulator |
+| D4 | Three heroes, one per role, are fully playable: primary weapon, two cooldown abilities, one charge-based ultimate | Automated ability tests; playtest |
+| D5 | Three further heroes bring the roster to six, two per role | Same as D4. This is the only criterion that may be cut without failing the PoC |
+| D6 | One person can play a full 3v3 alone, with bots that fight, use abilities and ultimates, and contest the objective | Playtest; automated bot match |
+| D7 | A new hero can be added with one data file and no changes to netcode or the server loop | Scripted test hero in CI |
+| D8 | Characters are articulated, animated humanoids with distinct silhouettes per hero; abilities and ultimates have visual and sound effects | Visual review against section 6 |
+| D9 | Client holds 60 fps at 1080p on a mid-range laptop with integrated graphics, on the default quality setting | In-game perf overlay |
+| D10 | CI runs lint, typecheck, unit tests, a headless multi-client match and a browser smoke test on every PR, in under 10 minutes | GitHub Actions |
+| D11 | Hosting costs under $1 a month at about 20 hours of play, with budget alerts in place | Cloud billing report |
+| D12 | At least one piece of hand-drawn art from the youngest team member appears in the game | Visible in the build |
 
 ## 3. Game scope
 
 ### 3.1 Format
 
 - **Perspective:** first-person
-- **Match size:** 1v1 up to 2v2, with bots filling empty slots
-- **Mode:** team deathmatch, first team to 15 eliminations or the lead after 5 minutes
-- **Map:** one small symmetric grey-box arena with cover, two height levels and two spawn areas
-- **Flow:** landing page, create or join room by code or link, hero select, match, results, rematch
+- **Match size:** 3v3; any empty slot is filled by a bot
+- **Roles:** Tank, Damage, Support
+- **Hero picks:** open pick, one of each hero per team, swap allowed in the spawn room
+- **Flow:** landing page, create or join a room by code or link, hero select, match, results, rematch
 
-### 3.2 Core mechanics
+### 3.2 Game modes
 
-- Walk, jump, mouse look with pointer lock; no sprint, crouch or wall mechanics
-- Health, death, 3-second respawn at a team spawn with brief spawn protection
-- Hero swap allowed on respawn
-- Ability cooldowns; no ultimates in the PoC
-- Hit feedback: hit marker, damage numbers, elimination feed, directional damage indicator
+Hero shooters are built around objective modes; team deathmatch exists in the genre but as a side mode.
 
-### 3.3 Heroes
+| Mode | Rules | Status |
+|---|---|---|
+| **Control** (primary) | One capture point at the map's centre. A team captures it by standing on it uncontested, then accrues progress while holding it. First to 100% wins. If the losing team is on the point when the leader reaches 99%, overtime holds the match open until they are cleared off | Required |
+| **Team Deathmatch** | Same map. First team to 20 eliminations, or the lead after 6 minutes | Required; it reuses everything and is the simplest mode for quick tests |
 
-Placeholder archetypes with working names. Each borrows a familiar play style only; names, looks and exact kits will come from the fiction world.
+Control is the default because it gives tanks and supports a job. In deathmatch, roles matter much less.
 
-| Working name | Role | Primary | Ability | Primitives exercised |
-|---|---|---|---|---|
-| Skirmisher | Mobile damage | Automatic hitscan rifle | Short directional dash | hitscan, dash |
-| Bulwark | Tank | Close-range spread shot | Deployable barrier that blocks enemy shots | hitscan (multi-ray), barrier |
-| Mender | Support | Slow projectile bolt | Heal burst on self and nearby allies | projectile, area effect, heal |
+### 3.3 Core mechanics
 
-Together the three cover every netcode-relevant category: instant hits, travelling projectiles, movement abilities, spawned world objects and ally-targeted effects.
+- **Movement:** walk, jump, mouse look with pointer lock; hero-specific mobility comes from abilities
+- **Weapons:** ammo and reload; head hitboxes with a critical multiplier on precision weapons
+- **Health:** base health plus temporary bonus health granted by abilities; no passive regeneration
+- **Health packs:** two small pickups on the map with a respawn timer
+- **Respawn:** 6 seconds, in a protected team spawn room
+- **Status effects:** slow, speed boost, damage boost, damage reduction, stun, knockback
+- **Feedback:** hit marker, critical-hit marker, elimination feed, directional damage indicator, ally and enemy health bars
 
-### 3.4 Bots
+### 3.4 Abilities and ultimates
 
-Server-side bots that move between waypoints, aim with imperfect accuracy, shoot visible enemies and use their ability on cooldown. They exist to make solo testing and automated matches possible, not to be good opponents.
+Each hero has a primary weapon, two abilities and an ultimate.
+
+- **Abilities** run on individual cooldowns, typically 5–12 seconds.
+- **Ultimates** use the charge model common to team hero shooters:
+  - A meter fills from 0 to 100%.
+  - It fills mainly by dealing damage and healing allies, plus a slow passive trickle.
+  - Each hero has its own charge cost, so stronger ultimates come up less often.
+  - Charge is kept through death. Using the ultimate resets it to zero.
+  - Charge does not build while the hero's own ultimate is active.
+  - Tuning target: a first ultimate after roughly 90–120 seconds of active play.
+- Every number is data: cooldowns, damage, charge costs, durations.
+
+For comparison: MOBAs gate the ultimate behind a level and a long cooldown, and tactical shooters use points earned per round. The charge model is the one that fits a continuous team fight.
+
+### 3.5 Heroes
+
+Working names are placeholders until the fiction's names replace them.
+
+**Core three (D4):**
+
+| Hero | Role | Primary | Ability 1 | Ability 2 | Ultimate |
+|---|---|---|---|---|---|
+| Bulwark | Tank | Close-range scatter blast | **Barrier Wall:** place a wall with its own health that blocks enemy shots | **Brace:** take half damage for 3 seconds | **Sanctuary:** a large dome that blocks enemy fire and slowly heals allies inside |
+| Skirmisher | Damage | Automatic rifle, hitscan | **Dash:** quick burst in the movement direction | **Frag:** arcing grenade with splash damage | **Overdrive:** 8 seconds of faster fire, faster movement and no reloads |
+| Mender | Support | Bolt that damages enemies and heals allies it hits | **Heal Burst:** instant area heal around self | **Ward:** grant an ally bonus health for a few seconds | **Renewal Field:** a large zone that rapidly heals allies for 6 seconds |
+
+**Second three (D5):**
+
+| Hero | Role | Primary | Ability 1 | Ability 2 | Ultimate |
+|---|---|---|---|---|---|
+| Ravager | Tank | Fast melee swipes | **Pounce:** leap to a target spot, damaging on landing | **Second Wind:** heal self over time | **Shockwave:** slam that knocks back and stuns nearby enemies |
+| Longshot | Damage | Charged precision shot with a high critical multiplier | **Vault:** launch upward to reach high ground | **Snare:** place a mine that slows and damages | **Rail Lance:** after a short charge, a piercing beam that passes through players and barriers |
+| Hexer | Support | Short-range beam | **Mend Orb:** attach a heal-over-time orb to an ally | **Weakening Field:** zone that slows enemies and raises the damage they take | **Rally:** nearby allies gain a damage and speed boost for 8 seconds |
+
+### 3.6 Bots
+
+Server-side bots, one behaviour set per role:
+
+- Navigate by waypoint graph, move to and contest the objective
+- Aim with imperfect accuracy and reaction delay
+- Use abilities on sensible triggers and ultimates when charged and enemies are near
+- Supports prioritise healing injured allies
+- A difficulty setting scales aim and reaction time
+
+They exist so one person can experience a full match, and so CI can play one.
 
 ## 4. Technical architecture
 
@@ -83,9 +129,10 @@ Server-side bots that move between waypoints, aim with imperfect accuracy, shoot
 | Language | TypeScript, strict mode | One language on client and server |
 | Rendering | three.js | Decided |
 | Build | Vite | Fast dev loop, static output for hosting |
-| Collision | Rapier (WASM) used for static-world queries only | Runs identically in browser and Node |
-| Server | Node 22 with `ws` | Minimal, long-lived WebSocket process |
-| Transport | WebSocket (WSS), binary messages | Works everywhere; revisit only if playtests show stalls |
+| Collision | Rapier (WASM), static-world queries only | Runs identically in browser and Node |
+| Server | Node 22 with `ws` | Minimal long-lived WebSocket process |
+| Transport | WebSocket (WSS), binary quantised messages | Works everywhere; sits behind an interface |
+| Audio | Web Audio API, sounds synthesised in code | No asset files or licences |
 | Tests | Vitest for unit and integration, Playwright for browser smoke | Both run headless in CI |
 | Repo | npm workspaces monorepo | No extra tooling |
 
@@ -93,116 +140,155 @@ Server-side bots that move between waypoints, aim with imperfect accuracy, shoot
 
 ```
 packages/
-  shared/    simulation, hero data, ability primitives, protocol, math
+  shared/    simulation, hero data, ability primitives, status effects, modes, protocol
   server/    rooms, tick loop, lag compensation, bots
-  client/    rendering, input, prediction, interpolation, HUD, menus
+  client/    rendering, characters, effects, audio, input, prediction, HUD, menus
 assets/      drawings, icons, textures (drop-in folder for hand-made art)
 docs/        PRD, architecture, instructions
 ```
 
-**The central rule:** all gameplay logic lives in `shared` as pure functions of `(state, input, dt)`. The server runs it with authority; the client runs the same code to predict. Neither `client` nor `server` may contain gameplay rules.
+**The central rule:** all gameplay logic lives in `shared` as pure functions of `(state, input, dt)`. The server runs it with authority; the client runs the same code to predict. Neither `client` nor `server` may contain gameplay rules. Lint import boundaries enforce this in CI.
 
 ### 4.3 Netcode
 
 | Element | Specification |
 |---|---|
 | Simulation tick | Fixed 60 Hz on client and server |
-| Snapshots | Server sends world state at 30 Hz |
-| Inputs | Client sends each tick's input with a sequence number, plus the previous few for redundancy |
-| Prediction | Client applies own inputs immediately |
-| Reconciliation | On each snapshot, client rewinds to the server state and replays unacknowledged inputs; small errors are smoothed visually |
-| Interpolation | Other players are rendered about 100 ms in the past, between two snapshots |
-| Lag compensation | Server keeps 1 second of player hitbox history and rewinds to the shooter's view time for hitscan, capped at 250 ms |
-| Projectiles | Simulated on the server; the firing client shows a predicted visual immediately |
+| Snapshots | 30 Hz, delta-compressed and quantised |
+| Inputs | Each tick's input with a sequence number, plus the previous few for redundancy |
+| Prediction | Client applies own movement and own ability activations immediately |
+| Reconciliation | On each snapshot the client rewinds to server state and replays unacknowledged inputs; small errors are smoothed visually |
+| Interpolation | Other players are rendered about 100 ms in the past |
+| Lag compensation | Server keeps 1 second of hitbox history and rewinds to the shooter's view time for hitscan, capped at 250 ms |
+| Projectiles and zones | Simulated on the server; the acting client shows a predicted visual immediately |
+| Hitboxes | Head and body volumes, separate from the visual model |
 | Clock sync | Ping exchange on join and periodically |
-| Validation | Server clamps input rates, movement and fire rates; malformed messages drop the connection |
+| Validation | Server clamps input rate, movement, fire rate and cooldowns; malformed messages drop the connection |
+| Bandwidth target | At most 10 kB/s per client in a full 3v3 |
 
 ### 4.4 Hero and ability framework
 
-- A hero is one data file: stats, primary weapon, ability, cooldowns, display info.
-- Weapons and abilities are compositions of primitives: `hitscan`, `projectile`, `dash`, `barrier`, `areaEffect`, `heal`.
-- Each primitive is implemented once in `shared`, already predicted and lag-compensated.
-- All balance numbers live in data, never in code.
+- A hero is one data file: stats, weapon, two abilities, ultimate, charge cost, appearance parameters.
+- Weapons and abilities are compositions of primitives implemented once in `shared`:
+  - **Attacks:** `hitscan`, `projectile`, `melee`, `beam`
+  - **Movement:** `dash`, `leap`
+  - **World objects:** `barrier`, `zone`, `mine`
+  - **Effects:** `damage`, `heal`, `bonusHealth`, `status`, `knockback`
+- Every primitive is predicted and lag-compensated by the framework, so hero authors never touch netcode.
 
 ### 4.5 Rooms
 
-One server process hosts many rooms, each keyed by a short code. A room is created on demand, runs its own tick loop and is destroyed when empty. Reconnecting within 30 seconds restores the player's slot.
+One server process hosts many rooms keyed by short codes. A room is created on demand, runs its own tick loop and is destroyed when empty. Reconnecting within 30 seconds restores the player's slot; a bot covers the slot meanwhile.
 
-### 4.6 Developer tooling built into the PoC
+### 4.6 Built-in developer tooling
 
-- **Lag simulator:** adjustable artificial latency, jitter and loss, on the client
+- **Lag simulator:** adjustable latency, jitter and loss
 - **Net overlay:** ping, snapshot rate, prediction error, bandwidth
 - **Perf overlay:** frame time, draw calls
-- **Headless client:** a Node client that speaks the real protocol, used by tests and for load checks
+- **Headless client:** a Node client speaking the real protocol, for tests and load checks
+- **Practice range:** a solo room with target dummies for trying heroes
 
 ## 5. Hosting and cost
 
-### 5.1 Why not Firebase alone
+### 5.1 Layout
 
-Firebase Hosting is ideal for the static client. Firebase has no product for a long-running, tick-based game server: Cloud Functions are short-lived and the realtime databases are far too slow and costly per message for 60 Hz simulation. The server therefore runs on Google Cloud Run, which lives in the same Google Cloud project as Firebase, so it is one account, one bill and one console.
-
-### 5.2 PoC hosting
+Firebase Hosting serves the client. Firebase has no product for a long-running, tick-based game server, so the server runs on Cloud Run in the same Google Cloud project: one account, one bill, one console.
 
 | Component | Service | Expected cost |
 |---|---|---|
 | Client (static files) | Firebase Hosting | Free tier |
-| Game server | Cloud Run, one container, min instances 0, max instances 1 | Free tier at playtest scale |
-| TLS and domain | Provided by both services (`web.app` and `run.app` addresses) | Free |
-| CI | GitHub Actions | Free tier |
+| Game server | Cloud Run, one container, min instances 0, max instances 1 | Compute within the free allowance |
+| Data transfer | Cloud Run outbound traffic | Cents per GB beyond a small free allowance; roughly 200 MB an hour for six human players |
+| TLS and addresses | `web.app` and `run.app` | Free |
+| CI and deploys | GitHub Actions | Free tier |
 
-Why Cloud Run for the PoC:
+Pricing figures are from memory and must be checked against current pricing during setup.
 
-- **Scales to zero:** it costs nothing when nobody is playing. The price is a cold start of a few seconds for the first player.
-- **Free secure WebSockets:** a browser page served over HTTPS can only open secure WebSockets, and Cloud Run supplies the certificate. A bare VM would need a domain and certificate setup.
-- **Max instances 1:** guarantees everyone lands on the same process, so rooms work without extra infrastructure.
+### 5.2 Design consequences
 
-Constraints to design around:
+- **Scale to zero:** nothing runs when nobody plays. The first player after an idle period waits a few seconds; the landing page pings the server to start it early.
+- **Max instances 1:** everyone lands on the same process, so rooms need no extra infrastructure.
+- **60-minute connection limit:** the client reconnects automatically; matches are well under the limit.
+- **Budget alerts:** at $1 and $5.
+- **Portability:** the server is a plain Node container with nothing Cloud Run-specific.
 
-- **Connection limit:** Cloud Run closes any connection after at most 60 minutes. Matches are 5 minutes, and the client reconnects automatically.
-- **Free allowance:** roughly 50 hours a month of one always-busy vCPU, based on pricing as last known. Verify current numbers before deploying.
-- **Billing account required:** Cloud Run needs the project on the pay-as-you-go Blaze plan, even when usage stays free. Budget alerts at $1 and $5 are part of setup.
-- **Region:** choose the region nearest the players; it directly sets everyone's ping.
-- **Bandwidth:** target at most 15 kB/s per player, so four players use about 200 MB an hour. Outbound data beyond the small free allowance costs cents per GB.
+### 5.3 Deployment
 
-### 5.3 Outlook for the full project
+Deployment is automated and happens from phase 1 onward, so every phase is tested over the real internet.
+
+- A GitHub Actions workflow builds and deploys the client to Firebase Hosting and the server to Cloud Run.
+- It runs on merge to `main` and on manual trigger for any branch.
+- It authenticates with a service-account key stored as a GitHub Actions secret.
+
+### 5.4 Outlook for the full project
 
 | Stage | Server option | Approximate cost |
 |---|---|---|
-| Family and friends playtests | Cloud Run, as above | $0 |
-| Regular play, no cold starts | Google Compute Engine free-tier micro VM, or Oracle Cloud always-free VM | $0, with setup effort for certificates |
-| Larger matches or several regions | Small VPS per region (Hetzner, Fly.io or similar) | About $4–6 a month each |
+| Family and friends playtests | Cloud Run, as above | Under $1 a month |
+| Regular play, no cold starts | Google Compute Engine free-tier micro VM, or Oracle Cloud always-free VM | $0, with certificate setup effort |
+| Larger matches or several regions | Small VPS per region | About $4–6 a month each |
 | Accounts, stats, unlocks | Firebase Auth and Firestore | Free tier covers a small community |
 | Custom domain | Any registrar | About $12 a year |
 
-The server is a plain Node container with no Cloud Run-specific code, so moving between these options is a deployment change only.
+## 6. Look, sound and assets
 
-## 6. Art and asset pipeline
+Everything is generated in code. The target is a clean stylised look, clearly a real game, not a blockout.
 
-- All 3D content in the PoC is primitive shapes with flat colours, generated in code.
-- `assets/` accepts PNG drawings. The PoC wires up four slots: hero portraits, ability icons, team emblem and wall posters or decals in the arena.
-- Adding a drawing means dropping a file in the folder and referencing it by name in a data file.
-- Image-to-3D models, rigging and animation are deferred until after the PoC.
+### 6.1 Characters
+
+- **Articulated humanoids** assembled from shaped primitives: head, torso, pelvis, upper and lower arms, hands, upper and lower legs, feet.
+- **Distinct silhouettes:** tanks are broad and armoured, damage heroes lean, supports lighter with a visible device or pack. Each hero adds its own accessories, proportions and palette.
+- **Procedural animation:** walk and strafe cycles tied to speed, idle breathing, torso pitch following aim, jump and fall poses, recoil, reload, ability and ultimate poses, hit flinch, and a collapse on death.
+- **First-person view:** arms and a hero-specific weapon model with sway, bob, recoil and reload animation.
+- **Team readability:** enemy outline colour and team-tinted accents.
+
+### 6.2 Effects and environment
+
+- **Combat effects:** muzzle flashes, tracers, impact sparks and decals, projectile trails, explosions
+- **Ability effects:** shader-based barriers and domes, ground zones, heal and buff auras, a distinct full-screen cue and world effect for each ultimate
+- **Rendering:** stylised shading with outlines, bloom, soft shadows, fog and a sky gradient
+- **Arena:** a themed symmetric map with procedural materials, trim, props, lighting accents and a clearly marked control point that shows its owner's colour
+- **Quality setting:** low, medium and high, so D9 holds on integrated graphics
+
+### 6.3 Audio
+
+Synthesised in code: distinct weapon sounds per hero, hit and critical confirms, ability and ultimate cues that differ for allies and enemies, footsteps, objective and announcer stingers. Sounds are positioned in 3D.
+
+### 6.4 HUD and menus
+
+- Health and bonus health, ammo, two ability icons with cooldown sweep, ultimate meter with a ready state
+- Objective bar, match timer, elimination feed, scoreboard on Tab
+- Hero select with role grouping, portraits and kit descriptions
+- Settings: mouse sensitivity, field of view, volume, quality
+
+### 6.5 Hand-made art
+
+`assets/` accepts PNG drawings. Slots wired up in the PoC: hero portraits, ability and ultimate icons, team emblems, and posters or banners in the arena. Adding a drawing means dropping in a file and naming it in a data file.
+
+### 6.6 Fallback
+
+If procedural characters fall short of D8, the documented upgrade is free public-domain (CC0) rigged low-poly character packs loaded as glTF. This is not planned work.
 
 ## 7. Collaboration infrastructure
 
-Included in the PoC because the workflow is part of what is being proved:
-
 - `CLAUDE.md` with the architecture rule, commands, conventions and the definition of a mergeable PR
 - `docs/ARCHITECTURE.md` describing where each kind of change goes
-- GitHub Actions workflow implementing criterion D8
-- A how-to for adding a hero and for adding art
-- Branch protection and auto-merge are documented as setup steps, since they are repository settings the owner must enable
+- GitHub Actions workflows for CI (D10) and deployment (5.3)
+- How-to guides for adding a hero, adding an ability primitive and adding art
+- Branch protection and auto-merge documented as owner setup steps
 
 ## 8. Testing and quality gates
 
 | Level | What it covers |
 |---|---|
-| Unit | Movement, each ability primitive, damage and healing, cooldowns, match rules, protocol encode and decode |
+| Unit | Movement, every primitive, status effects, damage and healing, cooldowns, ultimate charge, mode rules, protocol encode and decode |
+| Hero | Each hero's full kit behaves to its data, driven by scripted inputs |
 | Determinism | Same inputs produce identical state in Node and in the browser build |
-| Netcode | Prediction and reconciliation converge under simulated latency, jitter and loss; lag-compensated hits match the shooter's view |
-| Integration | Server plus headless clients play a complete bot match to a win condition |
+| Netcode | Prediction and reconciliation converge under latency, jitter and loss; lag-compensated hits match the shooter's view |
+| Integration | Server plus headless clients and bots play complete Control and Team Deathmatch matches to a win |
 | Browser smoke | Page loads, joins a room, renders frames, no console errors |
-| Performance | Server tick stays within budget with four players and bots; bandwidth per client stays under target |
+| Visual | Screenshots of each hero, each ultimate and the HUD captured in CI for review |
+| Performance | Server tick within budget for a full 3v3; bandwidth per client under target |
 
 Every phase ends with a gate: all tests green, plus a recorded check against the relevant definition-of-done criteria.
 
@@ -210,43 +296,46 @@ Every phase ends with a gate: all tests green, plus a recorded check against the
 
 | Phase | Outcome |
 |---|---|
-| 0. Foundation | Monorepo, tooling, CI, `CLAUDE.md`, empty client and server that connect |
-| 1. Netcode core | One capsule player per client moving in the arena with prediction, reconciliation and interpolation; lag simulator and net overlay |
-| 2. Combat | Hitscan with lag compensation, health, death, respawn, hit feedback |
-| 3. Hero framework | Primitives, three heroes as data, hero select, scripted fourth-hero test |
-| 4. Match and bots | Rooms, teams, team deathmatch rules, results, rematch, bots |
-| 5. Presentation | HUD, menus, art slots, basic sound effects, perf overlay |
-| 6. Deploy | Firebase Hosting and Cloud Run, billing alerts, deployed playtest checklist |
+| 0. Foundation | Monorepo, tooling, CI, `CLAUDE.md`, deploy workflow, empty client and server that connect |
+| 1. Netcode core | Players moving in a test arena with prediction, reconciliation and interpolation; lag simulator and net overlay; first deployed build |
+| 2. Combat | Hitscan with lag compensation, head and body hitboxes, ammo, health, death, respawn, hit feedback |
+| 3. Ability framework | All primitives, status effects, cooldowns, ultimate charge; test-hero criterion D7 |
+| 4. Core heroes | Bulwark, Skirmisher and Mender complete; hero select; practice range |
+| 5. Match | Rooms, teams, Control and Team Deathmatch, spawn rooms, health packs, results, rematch |
+| 6. Bots | Role behaviours, objective play, difficulty setting, full automated matches |
+| 7. Presentation | Character models and animation, first-person view, effects, arena art, audio, HUD, menus, art slots |
+| 8. Second heroes | Ravager, Longshot and Hexer |
+| 9. Polish and playtest | Balance pass, performance pass, deployed playtest checklist, handover notes |
 
-Phases 0–5 can be built and fully verified locally. Phase 6 needs access listed in section 11.
+Placeholder visuals are used through phase 6 so gameplay is settled before art effort is spent.
 
 ## 10. Risks
 
 | Risk | Mitigation |
 |---|---|
-| Netcode feel is not good enough over WebSocket | Lag simulator and automated netcode tests from phase 1; transport sits behind an interface so WebRTC can replace it |
-| Collision results differ between browser and Node | Determinism test in CI; static-world queries only, no dynamic physics |
-| Cloud Run cold starts or the 60-minute limit annoy players | Warm-up ping from the landing page; auto-reconnect; free VM as the fallback |
-| Unexpected cloud charges | Max instances 1, budget alerts, scale to zero |
-| Scope creep in heroes and abilities | Three heroes, one ability each, no ultimates, fixed by this PRD |
-| Parallel agents erode the architecture | The `shared`-only gameplay rule is enforced by lint import boundaries in CI |
+| Scope is now large for a PoC | Phase gates; core three heroes are complete before the second three begin; D5 is the designated cut |
+| Netcode feel is not good enough over WebSocket | Lag simulator and automated netcode tests from phase 1; transport behind an interface |
+| Abilities that spawn objects or move players break prediction | Primitives are built and tested against the netcode in phase 3, before any hero uses them |
+| Procedural characters look crude | Dedicated presentation phase with visual review; CC0 model fallback |
+| Effects and post-processing cost too much on integrated graphics | Quality setting; perf overlay; D9 checked at each gate from phase 7 |
+| Bots are too weak to show the game off | Role behaviours and a difficulty setting; bot matches reviewed in CI recordings |
+| Collision results differ between browser and Node | Determinism test in CI; static-world queries only |
+| Unexpected cloud charges | Max instances 1, scale to zero, budget alerts, bandwidth target |
+| Parallel agents erode the architecture | Lint import boundaries in CI |
 
-## 11. Needed from the project owner
+## 11. Owner setup checklist
 
-Before phase 6:
+To be completed before the build starts:
 
-1. A Firebase project, upgraded to the Blaze plan, with its project ID
-2. A way for the build session to deploy: either a service-account key supplied as a secret, or the owner runs two documented deploy commands
-3. Preferred server region (nearest to the players)
+1. Create a Firebase project and upgrade it to the Blaze plan
+2. Enable the Cloud Run, Cloud Build and Artifact Registry APIs in that project
+3. Create a service account with deploy rights for Firebase Hosting and Cloud Run, and add its key as a GitHub Actions secret on this repository
+4. Set budget alerts at $1 and $5
+5. Provide the project ID and the preferred server region, nearest to the players
 
-Any time before the build starts:
-
-4. Confirmation of mode (team deathmatch), perspective (first-person) and match size (up to 2v2)
-5. Approval of the three hero archetypes, or substitutions
-6. Whether to enable branch protection and auto-merge on this repository now or after the PoC
+Exact click-by-click steps for items 2–4 will be in the instructions file.
 
 ## 12. Open questions
 
-- Should the PoC include a control-point mode instead of deathmatch? Deathmatch is simpler; control points are closer to the genre.
-- Is 2v2 with bots enough, or should the server be sized for 3v3 from the start?
-- Should the fiction's names and visual identity appear in the PoC, or stay as placeholders until the art pass?
+- Should the fiction's hero names and palette replace the working names during the build, or after the first playtest?
+- Should branch protection and auto-merge be enabled on this repository now, or after the PoC is merged?
