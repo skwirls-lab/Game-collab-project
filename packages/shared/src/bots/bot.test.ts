@@ -268,6 +268,23 @@ describe('the second trio', () => {
     expect(foe.health).toBeLessThan(maxHealthOf(tw.env, foe) - 100);
   });
 
+  it('a brawler holding the point spends its slam on a single enemy contesting it, but keeps it for two out in the open', () => {
+    const slam = (onThePoint: boolean): number => {
+      const tw = new BotWorld();
+      Object.assign(tw.w.match, newMatch(onThePoint ? 'control' : 'tdm'), { phase: 'playing' });
+      const c = onThePoint ? beaconYard.point.center : { x: -20, y: 0, z: 12 };
+      const me = tw.add(0, c.x - 1.5, c.z, { hero: heroIndex('ravager'), y: c.y, yaw: yawFromDir(1, 0) });
+      tw.add(1, c.x + 1.5, c.z, { hero: heroIndex('bulwark'), y: c.y });
+      me.ult = ravager.ultimate.chargeCost;
+      const bot = tw.bot(me, 2);
+      tw.run(120);
+      expect(me.health).toBe(ravager.stats.health); // nothing made it desperate
+      return bot.info.abilityUses[2];
+    };
+    expect(slam(true)).toBe(1);
+    expect(slam(false)).toBe(0);
+  });
+
   it('a sharpshooter charges every shot to the full, lets go only when it will hit, and does not close in', () => {
     const tw = new BotWorld(testArena);
     const me = tw.add(0, -12, 20, { hero: heroIndex('longshot'), yaw: yawFromDir(24, 0) });
