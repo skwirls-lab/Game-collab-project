@@ -5,6 +5,7 @@ import { artPending, buildArena } from '../render/arena';
 import { ObjectiveView } from '../render/objective';
 import { TOON, toonMaterial } from '../render/toon';
 import { runArtShot } from './art';
+import { runTrailer } from './trailer';
 
 interface Slot { view: CharacterView; state: AnimState; act?: (v: CharacterView, frame: number) => void }
 
@@ -33,6 +34,7 @@ const ARENA_VIEWS: [[number, number, number], [number, number, number]][] = [
  */
 export const runStudioShot = (canvas: HTMLCanvasElement, name: string): boolean => {
   if (name.startsWith('art-')) return runArtShot(canvas, name);
+  if (name === 'trailer') return runTrailer(canvas);
   const [kind, arg = ''] = name.split('-');
   if (!['heroes', 'turn', 'poses', 'silhouette', 'arena', 'point'].includes(kind!)) return false;
   const hero = PLAYABLE_HEROES.find((h) => h.id === arg) ?? PLAYABLE_HEROES[0]!;
