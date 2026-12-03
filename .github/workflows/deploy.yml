@@ -69,7 +69,7 @@ jobs:
           gcloud run deploy "$SERVICE" --image "$IMAGE" --project "$PROJECT_ID" --region "$REGION" \
             --min-instances 0 --max-instances 1 --cpu 1 --memory 512Mi --concurrency 200 \
             --timeout 3600 --session-affinity --allow-unauthenticated --quiet \
-            --set-env-vars "ALLOWED_ORIGINS=https://$PROJECT_ID.web.app,https://$PROJECT_ID.firebaseapp.com"
+            --set-env-vars "^@^ALLOWED_ORIGINS=https://$PROJECT_ID.web.app,https://$PROJECT_ID.firebaseapp.com"
           URL=$(gcloud run services describe "$SERVICE" --project "$PROJECT_ID" --region "$REGION" --format 'value(status.url)')
           echo "SERVER_URL=$URL" >> "$GITHUB_ENV"
           echo "Server: $URL" >> "$GITHUB_STEP_SUMMARY"
