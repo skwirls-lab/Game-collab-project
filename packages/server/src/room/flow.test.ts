@@ -1,5 +1,5 @@
 import {
-  Cmd, MATCH_RULES, Msg, RECONNECT_GRACE_TICKS, beaconYard, createEnv, decodeServerMsg, encodeCommand, heroIndex, initPhysics, inSpawnRoom,
+  Cmd, MATCH_RULES, Msg, RECONNECT_GRACE_TICKS, beaconYard, createEnv, decodeServerMsg, encodeCommand, heroIndex, initPhysics, inSpawnRoom, PLAYABLE_HEROES,
   hasStatus, practiceRange, secToTicks, type RosterMsg, type ServerMsg, type SimEnv, type SnapshotMsg,
 } from '@game/shared';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -163,9 +163,12 @@ describe('hero select', () => {
     for (const s of [a, b, c]) cmd(room, s.conn, Cmd.Ready, 1);
     steps(room, 1);
     // Unpicked seats are given heroes that fill the missing roles, with no repeats on a team.
+    // (With two heroes per role, which of the pair a seat gets varies; the roles do not.)
     for (const team of [0, 1]) {
-      const heroes = room.world.players.filter((p) => p.team === team).map((p) => p.hero).sort();
-      expect(heroes).toEqual([BUL, SKI, MEN].sort());
+      const heroes = room.world.players.filter((p) => p.team === team).map((p) => p.hero);
+      expect(new Set(heroes).size).toBe(3);
+      expect(heroes.map((h) => env.heroes[h]!.role).sort()).toEqual(['damage', 'support', 'tank']);
+      for (const h of heroes) expect(PLAYABLE_HEROES).toContain(env.heroes[h]!);
     }
     expect(room.world.players.find((p) => p.id === a.conn.playerId)!.hero).toBe(SKI);
   });
@@ -183,9 +186,18 @@ describe('during a match', () => {
     const { room, seats } = playing(1);
     const me = room.world.players.find((p) => p.id === seats[0]!.conn.playerId)!;
     const mine = me.hero;
-    const free = [BUL, SKI, MEN].find((h) => !room.world.players.some((p) => p.team === me.team && p.hero === h));
-    expect(free).toBeUndefined(); // a full team holds all three, so every swap is refused
-    cmd(room, seats[0]!.conn, Cmd.Hero, mine === BUL ? SKI : BUL);
+    // A hero a teammate holds is refused wherever we stand.
+    const mates = room.world.players.filter((p) => p.team === me.team && p.id !== me.id);
+    expect(mates).toHaveLength(2);
+    for (const mate of mates) {
+      cmd(room, seats[0]!.conn, Cmd.Hero, mate.hero);
+      expect(me.hero).toBe(mine);
+    }
+    // A free hero is refused out in the yard.
+    const free = PLAYABLE_HEROES.map((h) => heroIndex(h.id)).find((h) => !room.world.players.some((p) => p.team === me.team && p.hero === h))!;
+    expect(free).toBeDefined();
+    me.pos = { x: 0, y: 1.8, z: 0 };
+    cmd(room, seats[0]!.conn, Cmd.Hero, free);
     expect(me.hero).toBe(mine);
   });
 

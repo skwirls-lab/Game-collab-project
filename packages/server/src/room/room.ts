@@ -1,7 +1,7 @@
 import {
   Cmd, DecodeError, HitboxHistory, MAX_PLAYERS, MODES, Msg, RECONNECT_GRACE_TICKS, SNAPSHOT_INTERVAL, TEAM_SIZE, TICK_MS, TICK_RATE,
   autoPickHero, createBot, hashCombine, beginCountdown, beginHeroSelect, canSwapHero, decodeClientMsg, emptyInput, encodePong, encodeRoster,
-  encodeSnapshot, encodeWelcome, findPlayer, heroAvailable, idleBrain, isOpenEnded, isTestHero, matchViewOf, maxHealthOf, newMatch,
+  encodeReject, encodeSnapshot, encodeWelcome, findPlayer, heroAvailable, idleBrain, isOpenEnded, isTestHero, matchViewOf, maxHealthOf, newMatch,
   newPlayerState, newWorld, repeatInput, secToTicks, spawnPlayer, statsOf, stepWorld, strafeBrain, swapHero, viewOf,
   type Brain, type CommandMsg, type GameEvent, type InputCmd, type InputMsg, type MapDef, type ModeId, type PlayerState,
   type RosterEntry, type SimCtx, type SimEnv, type WorldState,
@@ -104,6 +104,8 @@ export class Room {
   private lastStepAt: number;
   private rosterDirty = true;
   private matchCount = 0;
+  /** Set by `close`: the room takes no more players. */
+  private shut = false;
   readonly history = new HitboxHistory();
   lagCompensation: boolean;
   defaultHero: number;
@@ -205,12 +207,25 @@ export class Room {
   }
 
   /**
-   * Seat a player. `token` reclaims a seat lost to a disconnect. Returns null when there is no seat.
+   * Seat a player. `token` reclaims a seat: one lost to a disconnect, or one still held by an older
+   * connection of the same player (a network that died without closing the socket), which is then
+   * closed. Returns null when there is no seat.
    */
   join(transport: Transport, name: string, heroId = '', token = 0): Conn | null {
+    if (this.shut) return null;
     if (token) {
       for (const s of this.slots.values()) {
-        if (s.token === token && !s.conn && s.graceTicks > 0) return this.attach(s, transport, name);
+        if (s.token !== token) continue;
+        if (s.conn) {
+          // The token is the proof of identity, so the newer connection wins the seat.
+          // The new one is attached first, so the room is never without the player in between.
+          const old = s.conn;
+          const conn = this.attach(s, transport, name);
+          old.closed = true;
+          old.transport.close('replaced by a newer connection');
+          return conn;
+        }
+        if (s.graceTicks > 0) return this.attach(s, transport, name);
       }
     }
     const wanted = heroId ? this.env.heroes.findIndex((h) => h.id === heroId) : -1;
@@ -416,7 +431,8 @@ export class Room {
   // -------------------------------------------------------------------------------------------
   /** Handle one message from a client. Malformed or abusive input closes the connection. */
   handleMessage(conn: Conn, data: Uint8Array): void {
-    if (conn.closed) return;
+    // A connection that has left (or was replaced) no longer speaks for its old seat, which may be someone else's by now.
+    if (conn.closed || this.conns.get(conn.playerId) !== conn) return;
     const now = this.now();
     if (now - conn.msgWindowStart >= 1000) {
       conn.msgWindowStart = now;
@@ -566,5 +582,25 @@ export class Room {
     conn.closed = true;
     conn.transport.close(reason);
     this.leave(conn);
+  }
+
+  /**
+   * Shut the room down (the server is stopping). Every client is told why and disconnected, so
+   * none is left waiting on a room that no longer exists; nobody can join or come back afterwards.
+   */
+  close(reason: string): void {
+    this.shut = true;
+    const reject = encodeReject(reason);
+    const conns = [...this.conns.values()];
+    this.conns.clear();
+    for (const conn of conns) {
+      this.send(conn, reject);
+      conn.closed = true;
+      conn.transport.close(reason);
+    }
+    for (const s of this.slots.values()) {
+      s.conn = null;
+      s.graceTicks = 0;
+    }
   }
 }

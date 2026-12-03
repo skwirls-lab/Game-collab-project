@@ -41,7 +41,8 @@ const main = async (): Promise<void> => {
   console.log(`[server] listening on :${p}`);
 
   const shutdown = (): void => {
-    manager.stop();
+    // Tell every client why it is being disconnected before the sockets go away.
+    manager.shutdown('server restarting');
     app.close().then(() => process.exit(0));
   };
   process.on('SIGTERM', shutdown);

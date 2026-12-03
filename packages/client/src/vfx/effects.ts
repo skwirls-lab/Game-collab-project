@@ -183,6 +183,22 @@ export class Effects {
     fx.vy = 0.9;
   }
 
+  /**
+   * Start one of every effect far out of sight, so their shaders can be compiled before play
+   * (see Game) instead of stalling the first shot. They expire on the next update.
+   */
+  prewarm(now: number): void {
+    const far = { x: 0, y: -900, z: 0 };
+    const counted = this.count;
+    this.burst(far, 0xffffff, 1, now, 1);
+    this.ring(far, 0xffffff, 1, now, 1);
+    this.star(far, 0xffffff, 1, now, 1);
+    this.sparks(far, 0xffffff, 1, 1, now, 1);
+    this.pillar(far, 0xffffff, 1, 1, now, 1);
+    this.word(far, 'POW!', 0xffffff, 1, now, 1);
+    this.count = counted;
+  }
+
   update(now: number, camera?: THREE.Camera, dt = 1 / 60): void {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const p = this.live[i]!;

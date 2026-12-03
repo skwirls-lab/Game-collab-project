@@ -133,6 +133,67 @@ describe('room', () => {
   });
 });
 
+describe('room: connections that are no longer the seat\'s', () => {
+  it('ignores a connection that has left, even when someone else now has its seat', () => {
+    const { room } = makeRoom();
+    const stale = room.join(new FakeTransport(), 'a')!;
+    room.leave(stale);
+    const t = new FakeTransport();
+    const fresh = room.join(t, 'b')!;
+    expect(fresh.playerId).toBe(stale.playerId);
+    const staleTransport = stale.transport as FakeTransport;
+    const sentBefore = staleTransport.sent.length;
+    room.handleMessage(stale, encodePing(1));
+    room.handleMessage(stale, encodeInput([fwd(2)], 0));
+    room.handleMessage(stale, new Uint8Array([99])); // not even its garbage is read
+    expect(staleTransport.sent.length).toBe(sentBefore);
+    expect(staleTransport.closed).toBeNull();
+    expect(stale.stats.received).toBe(0);
+    expect(room.conns.get(fresh.playerId)).toBe(fresh);
+    expect(t.closed).toBeNull();
+  });
+
+  it('gives the seat to a newer connection that presents its token, and closes the older one', () => {
+    const { room } = makeRoom();
+    const t1 = new FakeTransport();
+    const first = room.join(t1, 'a')!;
+    const other = room.join(new FakeTransport(), 'b')!;
+    const t2 = new FakeTransport();
+    const second = room.join(t2, 'a', '', first.token)!;
+    expect(second.playerId).toBe(first.playerId);
+    expect(second.token).toBe(first.token);
+    expect(t1.closed).toBe('replaced by a newer connection');
+    expect(first.closed).toBe(true);
+    expect(room.conns.get(first.playerId)).toBe(second);
+    expect(room.conns.size).toBe(2);
+    expect(room.world.players.length).toBe(2);
+    // The socket's own close arriving afterwards must not unseat the new connection.
+    room.leave(first);
+    expect(room.conns.get(first.playerId)).toBe(second);
+    // A token nobody holds is just a new player.
+    const third = room.join(new FakeTransport(), 'c', '', 0xdeadbeef)!;
+    expect([first.playerId, other.playerId]).not.toContain(third.playerId);
+  });
+
+  it('close tells every client why and takes nobody afterwards', () => {
+    const { room } = makeRoom();
+    const ts = [new FakeTransport(), new FakeTransport()];
+    const conns = ts.map((t, i) => room.join(t, `p${i}`)!);
+    room.close('server restarting');
+    for (const t of ts) {
+      expect(t.sent[t.sent.length - 1]).toMatchObject({ type: Msg.Reject, reason: 'server restarting' });
+      expect(t.closed).toBe('server restarting');
+    }
+    expect(room.conns.size).toBe(0);
+    expect(room.isEmpty).toBe(true);
+    expect(room.join(new FakeTransport(), 'late')).toBeNull();
+    expect(room.join(new FakeTransport(), 'back', '', conns[0]!.token)).toBeNull();
+    const sent = ts[0]!.sent.length;
+    room.handleMessage(conns[0]!, encodePing(1));
+    expect(ts[0]!.sent.length).toBe(sent);
+  });
+});
+
 describe('room manager', () => {
   const manager = (): RoomManager => {
     let r = 0.1;
@@ -167,6 +228,45 @@ describe('room manager', () => {
     h.onMessage(encodeHello({ name: 'a', room: 'ABCD', token: 0 }));
     expect(m.rooms.has('ABCD')).toBe(true);
     h.onClose();
+    expect(m.rooms.size).toBe(0);
+  });
+
+  it('reads nothing more from a connection it has rejected', () => {
+    const m = manager();
+    const t = new FakeTransport();
+    const h = m.connect(t);
+    h.onMessage(encodePing(1));
+    expect(t.closed).toBe('expected hello');
+    // A Hello already on its way when the rejection was sent must not seat a closed connection.
+    h.onMessage(encodeHello({ name: 'a', room: 'ABCD', token: 0 }));
+    expect(t.sent).toHaveLength(1);
+    expect(m.rooms.size).toBe(0);
+  });
+
+  it('shutdown rejects everyone with the reason, including sockets that have not said hello, and stays shut', () => {
+    const m = manager();
+    const a = new FakeTransport();
+    m.connect(a).onMessage(encodeHello({ name: 'a', room: 'ABCD', token: 0 }));
+    const b = new FakeTransport();
+    m.connect(b).onMessage(encodeHello({ name: 'b', room: 'WXYZ', token: 0 }));
+    const silent = new FakeTransport();
+    const silentHandlers = m.connect(silent);
+    const gone = new FakeTransport();
+    m.connect(gone).onClose(); // closed before the shutdown: nothing is sent to it
+
+    m.shutdown();
+    for (const t of [a, b, silent]) {
+      expect(t.sent[t.sent.length - 1]).toMatchObject({ type: Msg.Reject, reason: 'server restarting' });
+      expect(t.closed).toBe('server restarting');
+    }
+    expect(gone.sent).toHaveLength(0);
+    expect(m.rooms.size).toBe(0);
+    silentHandlers.onMessage(encodeHello({ name: 's', room: 'ABCD', token: 0 }));
+    expect(silent.sent).toHaveLength(1);
+    const late = new FakeTransport();
+    m.connect(late).onMessage(encodeHello({ name: 'l', room: 'ABCD', token: 0 }));
+    expect(late.sent).toEqual([expect.objectContaining({ type: Msg.Reject, reason: 'server restarting' })]);
+    expect(late.closed).toBe('server restarting');
     expect(m.rooms.size).toBe(0);
   });
 });

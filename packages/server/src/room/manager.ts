@@ -20,6 +20,9 @@ export class RoomManager {
   /** One environment per map: collision worlds are immutable, so rooms share them. */
   private readonly envs = new Map<string, SimEnv>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** Connections that have not yet joined a room. */
+  private readonly pending = new Set<Transport>();
+  private shutReason: string | null = null;
 
   constructor(private readonly opts: ManagerOptions) {}
 
@@ -65,9 +68,15 @@ export class RoomManager {
       transport.send(encodeReject(reason));
       transport.close(reason);
     };
+    if (this.shutReason !== null) {
+      reject(this.shutReason);
+      return { onMessage: () => undefined, onClose: () => undefined };
+    }
+    this.pending.add(transport);
     return {
       onMessage: (data) => {
         if (room && conn) return room.handleMessage(conn, data);
+        if (!this.pending.delete(transport)) return; // already rejected, or the server has shut down
         try {
           const msg = decodeClientMsg(data);
           if (msg.type !== Msg.Hello) return reject('expected hello');
@@ -90,6 +99,7 @@ export class RoomManager {
         }
       },
       onClose: () => {
+        this.pending.delete(transport);
         if (room && conn) {
           conn.closed = true;
           room.leave(conn);
@@ -127,5 +137,21 @@ export class RoomManager {
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+  }
+
+  /**
+   * Stop for good (the process is exiting or restarting). Every connected client receives a Reject
+   * carrying `reason` and is disconnected; later connections are turned away with the same reason.
+   */
+  shutdown(reason = 'server restarting'): void {
+    this.stop();
+    this.shutReason = reason;
+    for (const room of this.rooms.values()) room.close(reason);
+    this.rooms.clear();
+    for (const transport of [...this.pending]) {
+      transport.send(encodeReject(reason));
+      transport.close(reason);
+    }
+    this.pending.clear();
   }
 }
