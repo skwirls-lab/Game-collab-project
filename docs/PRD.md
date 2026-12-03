@@ -1,6 +1,6 @@
 # PRD: Hero Shooter Proof of Concept
 
-**Status:** Draft 2, awaiting review
+**Status:** Draft 3, awaiting review
 **Working title:** TBD (set in the owner's fiction world)
 
 ## 1. Purpose
@@ -17,7 +17,7 @@ The game uses the genre's standard systems: three roles, cooldown abilities, cha
 
 ### Non-goals for the PoC
 
-- The fiction's final names, story and art direction
+- The fiction's story, lore text and final art direction beyond names and colours
 - Accounts, matchmaking, progression, stats, cosmetics
 - More than one map
 - Mobile, gamepad or console support
@@ -90,7 +90,7 @@ For comparison: MOBAs gate the ultimate behind a level and a long cooldown, and 
 
 ### 3.5 Heroes
 
-Working names are placeholders until the fiction's names replace them.
+The names below are working names. The fiction's hero names, ability names and colour palettes replace them during the build, as data (see section 11). Ability concepts follow familiar genre archetypes so balance starts from known ground; names, effects and presentation are the project's own.
 
 **Core three (D4):**
 
@@ -232,7 +232,7 @@ Deployment is automated and happens from phase 1 onward, so every phase is teste
 
 ## 6. Look, sound and assets
 
-Everything is generated in code. The target is a clean stylised look, clearly a real game, not a blockout.
+Everything is generated in code. The art direction is **comic book**: cel shading, bold ink outlines and punchy flat colour. The target is clearly a real game, not a blockout.
 
 ### 6.1 Characters
 
@@ -246,7 +246,8 @@ Everything is generated in code. The target is a clean stylised look, clearly a 
 
 - **Combat effects:** muzzle flashes, tracers, impact sparks and decals, projectile trails, explosions
 - **Ability effects:** shader-based barriers and domes, ground zones, heal and buff auras, a distinct full-screen cue and world effect for each ultimate
-- **Rendering:** stylised shading with outlines, bloom, soft shadows, fog and a sky gradient
+- **Rendering:** cel shading with two or three tone bands, bold ink outlines on characters and props, halftone-dot shadows and highlights, bloom on energy effects, fog and a painted sky gradient
+- **Comic touches:** drawn-style impact bursts and speed lines, lettered sound-effect words on big hits and eliminations, panel-style framing on the hero select and results screens
 - **Arena:** a themed symmetric map with procedural materials, trim, props, lighting accents and a clearly marked control point that shows its owner's colour
 - **Quality setting:** low, medium and high, so D9 holds on integrated graphics
 
@@ -332,10 +333,11 @@ To be completed before the build starts:
 3. Create a service account with deploy rights for Firebase Hosting and Cloud Run, and add its key as a GitHub Actions secret on this repository
 4. Set budget alerts at $1 and $5
 5. Provide the project ID and the preferred server region, nearest to the players
+6. Provide the fiction brief: a short description of the world, the two teams or factions, and for each of the six heroes a name, a one-line identity and preferred colours. Ability names are welcome; any left blank will be proposed during the build for approval
 
 Exact click-by-click steps for items 2–4 will be in the instructions file.
 
-## 12. Open questions
+## 12. Decisions made
 
-- Should the fiction's hero names and palette replace the working names during the build, or after the first playtest?
-- Should branch protection and auto-merge be enabled on this repository now, or after the PoC is merged?
+- The fiction's hero names and colours go in during the build.
+- Branch protection and auto-merge stay off until the PoC is merged, because the PoC is built in one continuous run on one branch. They are enabled when the three collaborators start working in parallel; setup steps will be in the collaboration docs.
