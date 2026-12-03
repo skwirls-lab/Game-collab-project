@@ -96,6 +96,8 @@ const ACTION_BUTTONS: readonly (readonly [number, PadAction])[] = [
 export const padHeld = (buttons: readonly number[], axes: readonly number[]): Set<PadAction> => {
   const held = new Set<PadAction>();
   for (const [index, action] of ACTION_BUTTONS) if (down(buttons, index)) held.add(action);
+  // "Change hero" is the D-pad only: pushing the left stick forward is walking, not a request.
+  if (down(buttons, Pad.Up)) held.add('hero');
   const x = axes[0] ?? 0;
   const y = axes[1] ?? 0;
   const at = PAD_DEFAULTS.menuAt;

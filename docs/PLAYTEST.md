@@ -8,20 +8,22 @@ The first visit after a quiet spell takes a few seconds longer while the server 
 
 ## Controls
 
-| Key | Action |
-|---|---|
-| W A S D | Move |
-| Mouse | Aim |
-| Left mouse button | Fire |
-| Shift | First ability |
-| E | Second ability |
-| Q | Ultimate, once the meter is full |
-| R | Reload |
-| Space | Jump |
-| H | Change hero (in your spawn room, or while waiting to respawn) |
-| Tab | Scoreboard |
-| Esc | Settings (mouse speed, field of view, volume, quality) |
-| F3 | Network statistics and the lag simulator |
+| Keyboard and mouse | Controller | Action |
+|---|---|---|
+| W A S D | Left stick (a half tilt walks) | Move |
+| Mouse | Right stick | Aim |
+| Left mouse button | RT | Fire |
+| Shift | LT or LB | First ability |
+| E | RB | Second ability |
+| Q | Y | Ultimate, once the meter is full |
+| R | X | Reload |
+| Space | A | Jump |
+| H | D-pad up | Change hero (in your spawn room, or while waiting to respawn) |
+| Tab | Back / View (hold) | Scoreboard |
+| Esc | B or Start | Settings (mouse speed, stick look speed, invert look, field of view, volume, quality) |
+| F3 | none | Network statistics and the lag simulator |
+
+Both work at once: the game follows whichever was touched last and relabels the on-screen hints to match. A controller needs no click to start: pick it up and play. In menus, the D-pad or left stick moves the highlight, A chooses, B goes back, and Start presses the main button (Play, Start, Ready). Controllers use the browser's standard layout (Xbox-style; a PlayStation pad's Cross is A, Circle is B, Square is X, Triangle is Y). There is no aim assist.
 
 ## Solo script (15 minutes, one person)
 

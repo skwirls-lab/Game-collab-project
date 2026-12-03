@@ -105,7 +105,7 @@ test('settings: open with Esc, apply live, and persist across a reload', async (
   await page.goto('/?range=1&hero=mender');
   await page.waitForFunction(() => (window as any).__game?.self?.alive);
   await expect(page.getByTestId('settings')).toBeHidden();
-  expect(await game(page, 'applied')).toEqual({ fov: 80, volume: 0.8, sensitivity: 1, words: true });
+  expect(await game(page, 'applied')).toEqual({ fov: 80, volume: 0.8, sensitivity: 1, words: true, padSensitivity: 1, invertY: false });
 
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('settings')).toBeVisible();

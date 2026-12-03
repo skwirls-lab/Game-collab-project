@@ -2,6 +2,7 @@ import {
   Cmd, DRAW, MATCH_RULES, MODES, NO_WINNER, PLAYABLE_HEROES, TEAMS, TICK_RATE, WORLD, secToTicks,
   type GameEvent, type HeroDef, type MatchView, type PlayerState, type Role, type RosterEntry,
 } from '@game/shared';
+import { KEY_LABELS, type Device } from '../input/gamepad';
 import { art, emblemUrl, gap, h, iconUrl, portraitUrl, setData, setText } from './dom';
 import { emblemGlyph, gearGlyph, glyphFor } from './icons';
 
@@ -102,6 +103,9 @@ export class MatchUi {
   private kitHero = '';
   private lastCount = 0;
   private lastUlt = { hero: '', pct: -1 };
+  private device: Device = 'kbm';
+  /** Every key hint on screen, with the action it stands for, so they can follow the device in use. */
+  private readonly keyHints: [HTMLElement, keyof typeof KEY_LABELS][] = [];
   /** The hero panel was opened by the player during play (H). */
   swapOpen = false;
   /** Scoreboard held open (Tab). */
@@ -143,6 +147,7 @@ export class MatchUi {
     this.lengthBtn.onclick = () => deps.command(Cmd.Short, this.lengthBtn.dataset.short === '1' ? 0 : 1);
     const start = h('button', this.lobby, 'btn btn-go btn-big', 'start-button', 'Start');
     start.dataset.cue = 'ui.ready';
+    start.dataset.default = '';
     start.onclick = () => deps.command(Cmd.Start);
     h('div', this.lobby, 'panel-note', '', 'Empty seats are filled by bots. Share the room code to play together.');
 
@@ -153,6 +158,7 @@ export class MatchUi {
     const headEnd = h('div', head, 'panel-row');
     this.heroTimer = h('div', headEnd, 'hero-timer caption', 'hero-timer');
     this.readyBtn = h('button', headEnd, 'btn btn-go', 'ready-button', 'Ready');
+    this.readyBtn.dataset.default = '';
     this.readyBtn.onclick = () => deps.command(Cmd.Ready, this.readyBtn.classList.contains('on') ? 0 : 1);
     const grid = h('div', this.heroPanel, 'hero-grid');
     for (const role of ['tank', 'damage', 'support'] as const) {
@@ -176,20 +182,20 @@ export class MatchUi {
         h('span', meta, 'hero-hp', '', `${hero.stats.health} HP`);
         h('div', id, 'hero-tagline', '', hero.display.tagline);
         const kit = h('ul', card, 'hero-kit');
-        const line = (key: string, slot: number, name: string, text: string): void => {
+        const line = (key: keyof typeof KEY_LABELS, slot: number, name: string, text: string): void => {
           const li = h('li', kit);
           const icon = h('span', li, 'kit-icon');
           if (slot >= 0) fillAbilityIcon(icon, hero, slot);
           else icon.innerHTML = glyphFor(hero.primary.primitive.kind);
-          h('kbd', li, '', '', key);
+          this.keyHints.push([h('kbd', li, '', '', KEY_LABELS[key].kbm), key]);
           gap(li);
           h('b', li, '', '', name);
           if (text) h('span', li, 'kit-text', '', `: ${text}`);
         };
-        line('LMB', -1, hero.primary.name, '');
-        line('Shift', 0, hero.ability1.name, hero.ability1.description);
-        line('E', 1, hero.ability2.name, hero.ability2.description);
-        line('Q', 2, hero.ultimate.name, hero.ultimate.description);
+        line('primary', -1, hero.primary.name, '');
+        line('ability1', 0, hero.ability1.name, hero.ability1.description);
+        line('ability2', 1, hero.ability2.name, hero.ability2.description);
+        line('ultimate', 2, hero.ultimate.name, hero.ultimate.description);
         card.onclick = () => {
           deps.command(Cmd.Hero, index);
           if (this.swapOpen) this.swapOpen = false;
@@ -221,19 +227,19 @@ export class MatchUi {
 
     // Ability tiles
     this.abilities = h('div', this.root, 'abilities', 'hud-abilities');
-    const tile = (cls: string, testid: string, key: string): AbilityTile => {
+    const tile = (cls: string, testid: string, key: keyof typeof KEY_LABELS): AbilityTile => {
       const el = h('div', this.abilities, cls, testid);
       h('div', el, 'ab-sweep');
       const icon = h('span', el, 'ab-icon');
-      h('kbd', el, 'ab-key', '', key);
+      this.keyHints.push([h('kbd', el, 'ab-key', '', KEY_LABELS[key].kbm), key]);
       gap(el);
       const name = h('span', el, 'ab-name');
       gap(el);
       const value = h('span', el, 'ab-value');
       return { el, icon, name, value };
     };
-    this.cdTiles = [tile('ability', 'hud-cd1', 'Shift'), tile('ability', 'hud-cd2', 'E')];
-    this.ultTile = tile('ability ult', 'hud-ult', 'Q');
+    this.cdTiles = [tile('ability', 'hud-cd1', 'ability1'), tile('ability', 'hud-cd2', 'ability2')];
+    this.ultTile = tile('ability ult', 'hud-ult', 'ultimate');
 
     // Scoreboard and results
     this.results = h('div', this.root, 'results', 'results');
@@ -249,6 +255,19 @@ export class MatchUi {
   /** True when a panel that needs the mouse is showing. */
   get wantsPointer(): boolean {
     return !this.lobby.hidden || !this.heroPanel.hidden;
+  }
+
+  /** Relabel every key hint for the device in use. */
+  setDevice(device: Device): void {
+    this.device = device;
+    for (const [el, action] of this.keyHints) el.textContent = KEY_LABELS[action][device];
+  }
+
+  /** Close the hero panel if the player opened it (H or D-pad up). Returns whether it was open. */
+  closeSwap(): boolean {
+    const was = this.swapOpen;
+    this.swapOpen = false;
+    return was;
   }
 
   nameOf(id: number): string {
@@ -382,7 +401,7 @@ export class MatchUi {
         if (card.disabled !== taken.has(index)) card.disabled = taken.has(index);
       }
       setText(this.heroTitle, selecting ? 'Choose your hero' : 'Change hero');
-      setText(this.heroTimer, selecting && match ? clock(match.phaseTicks) : 'H to close');
+      setText(this.heroTimer, selecting && match ? clock(match.phaseTicks) : `${KEY_LABELS.hero[this.device]} to close`);
       this.readyBtn.hidden = !selecting;
       this.readyBtn.classList.toggle('on', !!me?.ready);
       setData(this.readyBtn, 'cue', me?.ready ? 'ui.back' : 'ui.ready');

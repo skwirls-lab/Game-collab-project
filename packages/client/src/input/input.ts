@@ -1,5 +1,6 @@
 import { Btn } from '@game/shared';
 import type { RawInput } from '../core/netClient';
+import { Pad, PadPresses, nextDevice, padActive, padButtons, padHeld, stickLook, stickMove, type Device, type PadAction } from './gamepad';
 
 /** Things a click is meant for; clicking them never grabs the mouse. */
 const INTERACTIVE = 'button, input, select, textarea, a, label, [data-interactive]';
@@ -12,7 +13,19 @@ const KEY_BUTTONS: Record<string, number> = {
   KeyR: Btn.Reload,
 };
 
-/** Keyboard and mouse state for the local player. Mouse look needs pointer lock. */
+const PITCH_LIMIT = Math.PI / 2 - 0.02;
+
+/** The first connected pad the browser reports, or null. Browsers leave gaps (null entries) in the list. */
+const firstPad = (): Gamepad | null => {
+  if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
+  for (const p of navigator.getGamepads()) if (p && p.connected) return p;
+  return null;
+};
+
+/**
+ * Keyboard, mouse and controller state for the local player. Mouse look needs pointer lock; a
+ * controller does not. Whichever device was touched last is the one in use.
+ */
 export class Input {
   yaw = 0;
   pitch = 0;
@@ -31,10 +44,31 @@ export class Input {
   lockRequests = 0;
   /** Fired for non-gameplay keys (menus, debug). */
   onKey: ((code: string) => void) | null = null;
+  /** The device used last. */
+  device: Device = 'kbm';
+  onDevice: ((d: Device) => void) | null = null;
+  /** Controller look: a multiplier on the base turn rate, and whether pushing up looks down. */
+  padSensitivity = 1;
+  padInvertY = false;
+  /** Fired for controller presses that are not gameplay: menus, panels and focus. */
+  onPad: ((action: PadAction) => void) | null = null;
+  /** The controller in use, by its browser-reported name; empty when there is none. */
+  padName = '';
+  onPadConnection: ((name: string) => void) | null = null;
+  /** Back / View is held (the scoreboard). */
+  padBoard = false;
+  private padMove = { moveX: 0, moveZ: 0 };
+  private padHeldButtons = 0;
+  /** Buttons that were down when play resumed (the A that pressed "Ready"): ignored until let go. */
+  private padSuppress = 0;
+  private readonly padPresses = new PadPresses();
+  private kbmUsed = false;
+  private lastPadAt = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
+      this.kbmUsed = true;
       this.keys.add(e.code);
       const b = KEY_BUTTONS[e.code];
       if (b) this.tapped |= b;
@@ -49,6 +83,7 @@ export class Input {
     // Listen on the window, not the canvas: HUD layers sit over the canvas, and a click anywhere in the
     // game view must reach us whatever is drawn there. Clicks on real controls are left alone.
     window.addEventListener('mousedown', (e) => {
+      this.kbmUsed = true;
       if (!this.locked) {
         const control = e.target instanceof Element && e.target.closest(INTERACTIVE);
         if (this.wantsMouse && !control) this.requestLock();
@@ -63,11 +98,12 @@ export class Input {
       if (e.button === 0) this.mouseButtons &= ~Btn.Primary;
     });
     window.addEventListener('mousemove', (e) => {
+      // A nudge of the desk is not a change of device; a deliberate movement is.
+      if (Math.abs(e.movementX) + Math.abs(e.movementY) > 3) this.kbmUsed = true;
       if (!this.locked || !this.enabled) return;
       this.yaw -= e.movementX * this.sensitivity;
       this.pitch -= e.movementY * this.sensitivity;
-      const limit = Math.PI / 2 - 0.02;
-      this.pitch = Math.max(-limit, Math.min(limit, this.pitch));
+      this.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.pitch));
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -90,6 +126,54 @@ export class Input {
     return this.keys.has(code);
   }
 
+  /**
+   * Read the controller. Call once a frame: looking is applied here, scaled by the time since the
+   * last call, so it is as smooth as the frame rate and no faster on a fast machine.
+   */
+  pollGamepad(now: number): void {
+    const dt = Math.min(0.1, Math.max(0, (now - this.lastPadAt) / 1000));
+    this.lastPadAt = now;
+    const pad = firstPad();
+    const name = pad ? pad.id || 'Controller' : '';
+    if (name !== this.padName) {
+      this.padName = name;
+      this.onPadConnection?.(name);
+    }
+    const buttons = pad ? pad.buttons.map((b) => b.value) : [];
+    const axes = pad ? [...pad.axes] : [];
+    const used = { kbm: this.kbmUsed, gamepad: padActive(buttons, axes) };
+    this.kbmUsed = false;
+    const device = pad ? nextDevice(this.device, used) : 'kbm';
+    if (device !== this.device) {
+      this.device = device;
+      this.onDevice?.(device);
+    }
+    if (!pad) {
+      this.padMove = { moveX: 0, moveZ: 0 };
+      this.padHeldButtons = 0;
+      this.padBoard = false;
+      return;
+    }
+    this.padBoard = (buttons[Pad.Back] ?? 0) >= 0.5;
+    const held = padHeld(buttons, axes);
+    for (const action of this.padPresses.step(held, now)) this.onPad?.(action);
+    if (!this.enabled) {
+      this.padMove = { moveX: 0, moveZ: 0 };
+      this.padHeldButtons = 0;
+      this.padSuppress = padButtons(buttons);
+      return;
+    }
+    this.padMove = stickMove(axes[0] ?? 0, axes[1] ?? 0);
+    this.padSuppress &= padButtons(buttons);
+    const down = padButtons(buttons) & ~this.padSuppress;
+    // A press between two simulation ticks still counts, as it does for keys.
+    this.tapped |= down & ~this.padHeldButtons;
+    this.padHeldButtons = down;
+    const turn = stickLook(axes[2] ?? 0, axes[3] ?? 0, dt, { sensitivity: this.padSensitivity, invertY: this.padInvertY });
+    this.yaw += turn.yaw;
+    this.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.pitch + turn.pitch));
+  }
+
   /** The input for one simulation tick. */
   sample(): RawInput {
     if (!this.enabled) {
@@ -97,12 +181,15 @@ export class Input {
       return { moveX: 0, moveZ: 0, yaw: this.yaw, pitch: this.pitch, buttons: 0 };
     }
     const k = this.keys;
-    let buttons = this.mouseButtons | this.tapped;
+    let buttons = this.mouseButtons | this.tapped | this.padHeldButtons;
     for (const code in KEY_BUTTONS) if (k.has(code)) buttons |= KEY_BUTTONS[code]!;
     this.tapped = 0;
+    // Keys and stick add up (and are capped), so either works without a mode switch.
+    const moveX = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + this.padMove.moveX;
+    const moveZ = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0) + this.padMove.moveZ;
     return {
-      moveX: (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0),
-      moveZ: (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0),
+      moveX: Math.max(-1, Math.min(1, moveX)),
+      moveZ: Math.max(-1, Math.min(1, moveZ)),
       yaw: this.yaw,
       pitch: this.pitch,
       buttons,

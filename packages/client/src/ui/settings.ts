@@ -13,12 +13,16 @@ export interface Settings {
   quality: QualitySetting | '';
   /** Comic sound-words (POW!, KO!) in the world. */
   words: boolean;
+  /** Multiplier on the controller's turn rate. */
+  padSensitivity: number;
+  /** Controller: pushing the stick up looks down. */
+  invertY: boolean;
 }
 
 export const SETTINGS_KEY = 'shattered-coast.settings';
 export const NAME_KEY = 'shattered-coast.name';
-export const SETTING_LIMITS = { sensitivity: [0.2, 3], fov: [60, 100], volume: [0, 1] } as const;
-export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: 80, volume: 0.8, quality: '', words: true };
+export const SETTING_LIMITS = { sensitivity: [0.2, 3], fov: [60, 100], volume: [0, 1], padSensitivity: [0.2, 3] } as const;
+export const DEFAULT_SETTINGS: Settings = { sensitivity: 1, fov: 80, volume: 0.8, quality: '', words: true, padSensitivity: 1, invertY: false };
 
 const clamp = (v: unknown, [lo, hi]: readonly [number, number], fallback: number): number => {
   const n = typeof v === 'number' ? v : Number.NaN;
@@ -34,6 +38,8 @@ export const sanitizeSettings = (raw: unknown, defaults: Settings = DEFAULT_SETT
     volume: clamp(r.volume, SETTING_LIMITS.volume, defaults.volume),
     quality: r.quality === 'low' || r.quality === 'medium' || r.quality === 'high' ? r.quality : defaults.quality,
     words: typeof r.words === 'boolean' ? r.words : defaults.words,
+    padSensitivity: clamp(r.padSensitivity, SETTING_LIMITS.padSensitivity, defaults.padSensitivity),
+    invertY: typeof r.invertY === 'boolean' ? r.invertY : defaults.invertY,
   };
 };
 
@@ -81,6 +87,7 @@ export class SettingsPanel {
   readonly el: HTMLDivElement;
   readonly value: Settings;
   private readonly applyBtn: HTMLButtonElement;
+  private readonly padStatus: HTMLDivElement;
   private pendingQuality: QualitySetting;
   onClose: (() => void) | null = null;
 
@@ -97,9 +104,11 @@ export class SettingsPanel {
     h('div', head, 'panel-title', '', 'Settings');
     const close = h('button', head, 'btn btn-small', 'settings-close', 'Close');
     close.dataset.cue = 'ui.back';
+    close.dataset.back = '';
+    close.dataset.default = '';
     close.onclick = () => this.close();
 
-    const slider = (label: string, key: 'sensitivity' | 'fov' | 'volume', step: number, show: (v: number) => string): void => {
+    const slider = (label: string, key: 'sensitivity' | 'fov' | 'volume' | 'padSensitivity', step: number, show: (v: number) => string): void => {
       const [min, max] = SETTING_LIMITS[key];
       const row = h('label', panel, 'setting-row');
       h('span', row, 'setting-label', '', label);
@@ -147,17 +156,25 @@ export class SettingsPanel {
     paint();
     h('div', panel, 'panel-note', '', 'Changing quality reloads the page.');
 
-    const wRow = h('label', panel, 'setting-row');
-    h('span', wRow, 'setting-label', '', 'Comic sound-words');
-    const words = h('input', wRow, 'setting-check', 'setting-words');
-    words.type = 'checkbox';
-    words.checked = this.value.words;
-    const wOut = h('span', wRow, 'setting-value', '', this.value.words ? 'POW! on' : 'off');
-    words.addEventListener('change', () => {
-      this.value.words = words.checked;
-      wOut.textContent = this.value.words ? 'POW! on' : 'off';
-      this.commit();
-    });
+    const check = (label: string, key: 'words' | 'invertY', on: string): void => {
+      const row = h('label', panel, 'setting-row');
+      h('span', row, 'setting-label', '', label);
+      const box = h('input', row, 'setting-check', `setting-${key}`);
+      box.type = 'checkbox';
+      box.checked = this.value[key];
+      const out = h('span', row, 'setting-value', '', this.value[key] ? on : 'off');
+      box.addEventListener('change', () => {
+        this.value[key] = box.checked;
+        out.textContent = this.value[key] ? on : 'off';
+        this.commit();
+      });
+    };
+    check('Comic sound-words', 'words', 'POW! on');
+
+    h('div', panel, 'divider', '', 'Controller');
+    this.padStatus = h('div', panel, 'panel-note pad-status', 'pad-status', 'No controller found. Plug one in and press any button.');
+    slider('Stick look speed', 'padSensitivity', 0.05, (v) => `${v.toFixed(2)}×`);
+    check('Invert look up / down', 'invertY', 'inverted');
     // A click outside the panel closes it.
     this.el.addEventListener('mousedown', (e) => {
       if (e.target === this.el) this.close();
@@ -167,6 +184,11 @@ export class SettingsPanel {
   private commit(): void {
     saveSettings(this.deps.store, this.value);
     this.deps.apply(this.value);
+  }
+
+  /** Say which controller is connected, or that none is. */
+  setPad(name: string): void {
+    this.padStatus.textContent = name ? `Connected: ${name}` : 'No controller found. Plug one in and press any button.';
   }
 
   get open(): boolean {

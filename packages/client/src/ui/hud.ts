@@ -187,7 +187,7 @@ export class Hud {
     for (const a of this.arcs) if (a.until < arc.until) arc = a;
     arc.from = { x: from.x, y: from.y, z: from.z };
     arc.until = now + ARC_MS;
-    arc.strength = Math.min(1, 0.45 + amount / 60);
+    arc.strength = Math.min(1, 0.7 + amount / 80);
   }
 
   /** Damage arcs started so far. */

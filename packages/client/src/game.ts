@@ -25,6 +25,7 @@ import { wireUiSounds } from './ui/dom';
 import { Hud } from './ui/hud';
 import { Landing, NetErrorPanel, explainClose, explainReject, type LandingChoice } from './ui/landing';
 import { MatchUi } from './ui/matchUi';
+import { PadNav } from './ui/padNav';
 import { DEFAULT_SETTINGS, NAME_KEY, SettingsPanel, browserStore, loadSettings, type Settings } from './ui/settings';
 import { Effects } from './vfx/effects';
 import { present, presented, type PresentCtx, type PrimitiveUse } from './vfx/hooks';
@@ -85,6 +86,10 @@ export class Game {
   private leaving = false;
   private hadPanel = true;
   private escOpenedAt = -1e9;
+  private panelOpen = true;
+  private readonly padNav: PadNav;
+  private readonly padNote: HTMLDivElement;
+  private padNoteUntil = 0;
   private auto: ((tick: number) => RawInput) | null;
   frames = 0;
   drawCalls = 0;
@@ -146,7 +151,13 @@ export class Game {
     this.hintEl.className = 'click-hint';
     this.hintEl.dataset.testid = 'click-hint';
     this.hintEl.textContent = 'CLICK TO PLAY';
-    ui.append(this.statusEl, this.hintEl);
+    this.padNote = document.createElement('div');
+    this.padNote.className = 'pad-note caption';
+    this.padNote.dataset.testid = 'pad-note';
+    this.padNote.hidden = true;
+    ui.append(this.statusEl, this.hintEl, this.padNote);
+    ui.dataset.device = 'kbm';
+    this.padNav = new PadNav(ui);
     this.hud = new Hud(ui);
     wireUiSounds(ui, (cue) => this.cues.play(cue, null, true));
 
@@ -230,6 +241,33 @@ export class Game {
         openSettings: () => this.settings.show(),
       });
     }
+    // Controller: hints follow the device used last, and its menu buttons steer whatever panel is open.
+    this.input.onDevice = (device) => {
+      ui.dataset.device = device;
+      this.matchUi.setDevice(device);
+      this.landing?.setDevice(device);
+      if (device === 'kbm') this.padNav.clear();
+    };
+    this.input.onPadConnection = (name) => {
+      this.settings.setPad(name);
+      this.padNote.textContent = name ? 'Controller connected' : 'Controller disconnected';
+      this.padNote.hidden = false;
+      this.padNoteUntil = performance.now() + 4000;
+    };
+    this.input.onPad = (action) => {
+      if (this.input.device !== 'gamepad') return;
+      if (action === 'hero') {
+        // D-pad up opens the hero panel where a swap is allowed, and closes it again.
+        if (this.matchUi.swapOpen) this.matchUi.closeSwap();
+        else if (!this.panelOpen) this.matchUi.swapOpen = this.canSwap();
+      } else if (this.panelOpen) {
+        // B closes the hero panel when it was opened mid-match; otherwise the open screen decides.
+        if (!this.padNav.handle(action) && action === 'back' && this.matchUi.closeSwap()) this.cues.play('ui.back', null, true);
+      } else if (action === 'back' || action === 'start') {
+        this.settings.show();
+      }
+    };
+
     // The browser takes Esc itself to free the mouse, so freeing the mouse is also how settings open in play.
     document.addEventListener('pointerlockchange', () => {
       if (!this.input.locked && !this.input.released && this.net.state === 'joined' && !this.matchUi.wantsPointer && !this.settings.open) {
@@ -271,6 +309,8 @@ export class Game {
     this.camera.fov = s.fov;
     this.camera.updateProjectionMatrix();
     this.audio.setVolume(s.volume);
+    this.input.padSensitivity = s.padSensitivity;
+    this.input.padInvertY = s.invertY;
     this.effects.wordsEnabled = s.words;
   }
 
@@ -355,6 +395,8 @@ export class Game {
 
   private frame(now: number): void {
     requestAnimationFrame((t) => this.frame(t));
+    this.input.pollGamepad(now);
+    if (!this.padNote.hidden && now > this.padNoteUntil) this.padNote.hidden = true;
     this.conn.pump();
     this.net.update(now);
 
@@ -389,7 +431,7 @@ export class Game {
     this.hud.panelOpen = this.matchUi.wantsPointer || this.settings.open;
     this.hud.update(self, self ? this.env.heroes[self.hero]! : null, now);
     this.objective.update(match, now);
-    this.matchUi.boardHeld = this.input.isDown('Tab');
+    this.matchUi.boardHeld = this.input.isDown('Tab') || this.input.padBoard;
     this.matchUi.update(match, self, this.net.roomCode, now);
     // Panels need the mouse; the game takes it back when they close.
     const panel = this.matchUi.wantsPointer || this.settings.open || this.netError.open || !!this.landing;
@@ -397,9 +439,10 @@ export class Game {
     this.input.enabled = !panel;
     this.input.wantsMouse = !panel && !this.auto && this.net.state === 'joined' && !benched;
     // A panel that closes hands the mouse back; if the browser wants a fresh click for that, the hint asks for one.
-    if (this.hadPanel && this.input.wantsMouse && !this.input.locked) this.input.requestLock();
+    if (this.hadPanel && this.input.wantsMouse && !this.input.locked && this.input.device === 'kbm') this.input.requestLock();
     this.hadPanel = panel;
-    this.hintEl.hidden = this.input.locked || this.params.autoplay !== '' || panel || this.net.state !== 'joined';
+    this.panelOpen = panel;
+    this.hintEl.hidden = this.input.locked || this.input.device === 'gamepad' || this.params.autoplay !== '' || panel || this.net.state !== 'joined';
     if (this.net.state === 'joined' && this.net.roomCode) {
       const status = `room ${this.net.roomCode}`;
       if (this.statusEl.textContent !== status) {
@@ -623,7 +666,8 @@ export class Game {
       get triangles() { return game.triangles; },
       get quality() { return game.quality; },
       get settings() { return { ...game.settings.value }; },
-      get applied() { return { fov: game.camera.fov, volume: game.audio.volume, sensitivity: game.input.sensitivity / BASE_SENSITIVITY, words: game.effects.wordsEnabled }; },
+      get applied() { return { fov: game.camera.fov, volume: game.audio.volume, sensitivity: game.input.sensitivity / BASE_SENSITIVITY, words: game.effects.wordsEnabled, padSensitivity: game.input.padSensitivity, invertY: game.input.padInvertY }; },
+      get device() { return game.input.device; },
       get lockRequests() { return game.input.lockRequests; },
       get locked() { return game.input.locked; },
       get look() { return { yaw: game.input.yaw, pitch: game.input.pitch }; },

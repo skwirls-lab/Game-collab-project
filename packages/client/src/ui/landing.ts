@@ -1,21 +1,23 @@
 import { TEAMS, WORLD } from '@game/shared';
+import type { Device } from '../input/gamepad';
 import { art, emblemUrl, h } from './dom';
 import { emblemGlyph, gearGlyph } from './icons';
 
 /** The controls, as shown on the landing page and nowhere else: one place to keep them true. */
-export const CONTROLS: readonly (readonly [string, string])[] = [
-  ['W A S D', 'Move'],
-  ['Mouse', 'Aim'],
-  ['LMB', 'Fire'],
-  ['Shift', 'First ability'],
-  ['E', 'Second ability'],
-  ['Q', 'Ultimate, when charged'],
-  ['R', 'Reload'],
-  ['Space', 'Jump'],
-  ['H', 'Change hero (in your boathouse)'],
-  ['Tab', 'Scoreboard'],
-  ['F3', 'Network stats'],
-  ['Esc', 'Settings'],
+/** Each row: keyboard and mouse, controller (empty when there is no equivalent), what it does. Separate keys with ' '. */
+export const CONTROLS: readonly (readonly [string, string, string])[] = [
+  ['W A S D', 'L-stick', 'Move'],
+  ['Mouse', 'R-stick', 'Aim'],
+  ['LMB', 'RT', 'Fire'],
+  ['Shift', 'LT LB', 'First ability'],
+  ['E', 'RB', 'Second ability'],
+  ['Q', 'Y', 'Ultimate, when charged'],
+  ['R', 'X', 'Reload'],
+  ['Space', 'A', 'Jump'],
+  ['H', 'D-pad↑', 'Change hero (in your boathouse)'],
+  ['Tab', 'View', 'Scoreboard'],
+  ['F3', '', 'Network stats'],
+  ['Esc', 'B Start', 'Settings'],
 ];
 
 export type LandingChoice = { kind: 'play'; name: string } | { kind: 'join'; name: string; room: string } | { kind: 'range'; name: string };
@@ -34,6 +36,8 @@ export class Landing {
   private readonly nameInput: HTMLInputElement;
   private readonly roomInput: HTMLInputElement;
   private readonly errorEl: HTMLDivElement;
+  private readonly keysEl: HTMLDListElement;
+  private readonly padNote: HTMLDivElement;
 
   constructor(parent: HTMLElement, deps: LandingDeps) {
     this.el = h('div', parent, 'landing', 'landing');
@@ -74,6 +78,7 @@ export class Landing {
 
     const play = h('button', mid, 'btn btn-go btn-big', 'landing-play', 'Play');
     play.type = 'submit';
+    play.dataset.default = '';
     h('div', mid, 'panel-note', '', 'Opens a new room. Empty seats are filled by bots.');
 
     h('div', mid, 'divider', '', 'or join a friend');
@@ -96,12 +101,9 @@ export class Landing {
     const how = h('div', this.el, 'panel how-to', 'how-to-play');
     h('div', how, 'panel-title', '', 'How to play');
     h('p', how, 'how-goal', '', `Two crews of three fight over the ${WORLD.resource} shard in ${WORLD.arena}. Stand on the point to claim it, hold it to 100% and your crew wins.`);
-    const keys = h('dl', how, 'keys');
-    for (const [key, what] of CONTROLS) {
-      const dt = h('dt', keys);
-      for (const part of key.split(' ')) h('kbd', dt, '', '', part);
-      h('dd', keys, '', '', what);
-    }
+    this.keysEl = h('dl', how, 'keys');
+    this.padNote = h('div', how, 'panel-note', 'how-to-pad', 'Controllers work too: press any button on yours and these hints switch over.');
+    this.setDevice('kbm');
 
     const name = (): string => this.nameInput.value.trim().slice(0, 16);
     this.roomInput.addEventListener('input', () => {
@@ -127,6 +129,23 @@ export class Landing {
     range.onclick = () => deps.choose({ kind: 'range', name: name() });
     // Typing a name must not steer the game or open panels.
     for (const input of [this.nameInput, this.roomInput]) input.addEventListener('keydown', (e) => e.stopPropagation());
+  }
+
+  /** Show the controls for the device in use. */
+  setDevice(device: Device): void {
+    this.keysEl.textContent = '';
+    this.keysEl.dataset.device = device;
+    for (const [keys, pad, what] of CONTROLS) {
+      const label = device === 'gamepad' ? pad : keys;
+      if (!label) continue;
+      const dt = h('dt', this.keysEl);
+      for (const part of label.split(' ')) h('kbd', dt, '', '', part);
+      h('dd', this.keysEl, '', '', what);
+    }
+    this.padNote.textContent =
+      device === 'gamepad'
+        ? 'In menus: D-pad or left stick moves, A chooses, B goes back, Start presses the big button. Keyboard and mouse still work.'
+        : 'Controllers work too: press any button on yours and these hints switch over.';
   }
 
   showError(text: string): void {
@@ -173,8 +192,10 @@ export class NetErrorPanel {
     const row = h('div', panel, 'panel-row center');
     this.retryBtn = h('button', row, 'btn btn-go', 'net-error-retry', 'Try again');
     this.retryBtn.onclick = retry;
+    this.retryBtn.dataset.default = '';
     const backBtn = h('button', row, 'btn', 'net-error-back', 'Back to title');
     backBtn.dataset.cue = 'ui.back';
+    backBtn.dataset.back = '';
     backBtn.onclick = back;
   }
 
