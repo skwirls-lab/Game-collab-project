@@ -1,14 +1,16 @@
+import { sampler } from './sampler';
 import { trainee } from './trainee';
 import type { HeroDef } from './types';
 
 /**
  * Every hero, in a fixed order. A hero's index here is its id on the wire, so only append.
- * Index 0 is the engine test hero and is never offered in hero select.
+ * The first two are engine test heroes and are never offered in hero select.
  */
-export const HEROES: readonly HeroDef[] = [trainee];
+export const HEROES: readonly HeroDef[] = [trainee, sampler];
 
+const TEST_HERO_IDS = new Set(['trainee', 'sampler']);
 /** Heroes players can pick. */
-export const PLAYABLE_HEROES: readonly HeroDef[] = HEROES.filter((h) => h.id !== 'trainee');
+export const PLAYABLE_HEROES: readonly HeroDef[] = HEROES.filter((h) => !TEST_HERO_IDS.has(h.id));
 
 export const heroIndex = (id: string): number => {
   const i = HEROES.findIndex((h) => h.id === id);

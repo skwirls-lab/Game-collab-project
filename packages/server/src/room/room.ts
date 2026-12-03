@@ -105,7 +105,7 @@ export class Room {
   }
 
   /** Add a player. Returns null when the room is full. */
-  join(transport: Transport, name: string): Conn | null {
+  join(transport: Transport, name: string, heroId = ''): Conn | null {
     let id = -1;
     for (let i = 0; i < MAX_PLAYERS; i++) {
       if (!findPlayer(this.world, i)) {
@@ -117,7 +117,8 @@ export class Room {
     const counts = [0, 0];
     for (const p of this.world.players) counts[p.team]!++;
     const team = counts[0]! <= counts[1]! ? 0 : 1;
-    const player = newPlayerState(id, team, this.defaultHero);
+    const wanted = heroId ? this.env.heroes.findIndex((h) => h.id === heroId) : -1;
+    const player = newPlayerState(id, team, wanted >= 0 ? wanted : this.defaultHero);
     spawnPlayer({ w: this.world, env: this.env, rewind: null }, player);
     this.world.players.push(player);
     this.world.players.sort((a, b) => a.id - b.id);

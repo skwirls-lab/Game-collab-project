@@ -38,18 +38,13 @@ export const stepMovement = (p: PlayerState, input: InputCmd, world: CollisionWo
   const wasGrounded = p.grounded;
   let jumped = false;
 
-  if (p.dashTicks > 0) {
+  const dashing = p.dashTicks > 0;
+  if (dashing) {
     // A dash overrides steering and gravity for its duration.
     p.vel.x = p.dashVx;
     p.vel.z = p.dashVz;
     p.vel.y = 0;
     p.dashTicks--;
-    if (p.dashTicks === 0) {
-      // Leave the dash at normal run speed in the dash direction.
-      const d = Math.sqrt(p.dashVx * p.dashVx + p.dashVz * p.dashVz) || 1;
-      p.vel.x = (p.dashVx / d) * speed;
-      p.vel.z = (p.dashVz / d) * speed;
-    }
   } else {
     if (p.grounded) {
       approach(p, wishX, wishZ, TUNING.groundAccel * DT);
@@ -68,7 +63,12 @@ export const stepMovement = (p: PlayerState, input: InputCmd, world: CollisionWo
   const delta = { x: p.vel.x * DT, y: p.vel.y * DT, z: p.vel.z * DT };
   const res = world.moveCharacter(p.pos, delta, p.team, wasGrounded && !jumped && p.vel.y <= 0);
 
-  if (res.collided && p.dashTicks === 0) {
+  if (dashing && p.dashTicks === 0) {
+    // Leave the dash at normal run speed in the dash direction.
+    const d = Math.sqrt(p.dashVx * p.dashVx + p.dashVz * p.dashVz) || 1;
+    p.vel.x = (p.dashVx / d) * speed;
+    p.vel.z = (p.dashVz / d) * speed;
+  } else if (res.collided && !dashing) {
     // Keep only the velocity that actually moved us, so walls stop momentum instead of storing it.
     const ax = (res.pos.x - p.pos.x) / DT;
     const az = (res.pos.z - p.pos.z) / DT;
@@ -87,7 +87,12 @@ export const stepMovement = (p: PlayerState, input: InputCmd, world: CollisionWo
   const landed = p.grounded && !wasGrounded;
   if (p.grounded) {
     if (p.vel.y < 0) p.vel.y = 0;
-    p.leaping = false;
+    if (p.leaping) {
+      // A leap sticks its landing instead of sliding on.
+      p.vel.x = 0;
+      p.vel.z = 0;
+      p.leaping = false;
+    }
   }
   return landed;
 };

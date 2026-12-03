@@ -38,6 +38,9 @@ export const spawnEntity = (
   return e;
 };
 
+/** How far a body extends from its axis for area effects. */
+const BODY_REACH = 0.6;
+
 const sumDamage = (effects: readonly Effect[]): number => {
   let d = 0;
   for (const e of effects) if (e.kind === 'damage') d += e.amount;
@@ -59,7 +62,8 @@ export const applyArea = (
       if (opts.affects === 'enemies' && !(opts.selfMult && opts.selfMult > 0)) continue;
     } else if ((t.team === team) !== (opts.affects === 'allies')) continue;
     const scale = hitboxScaleOf(ctx, t);
-    const d = distToBody(pos, t.pos, scale);
+    // Measured to the body's surface, so a direct hit counts as the centre of the blast.
+    const d = Math.max(0, distToBody(pos, t.pos, scale) - BODY_REACH * scale);
     if (d > radius) continue;
     const chest = { x: t.pos.x, y: t.pos.y + 1.0 * scale, z: t.pos.z };
     if (!ctx.env.col.lineOfSight(pos, chest)) continue;

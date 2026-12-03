@@ -53,3 +53,14 @@ export const hunterInput = (seed: number): ((tick: number, self: PlayerState | n
     return { moveX: strafe, moveZ: bestD > 9 ? 1 : 0, yaw: yawFromDir(d.x, d.z), pitch: pitchFromDir(d), buttons: Btn.Primary };
   };
 };
+
+/** Stands still and uses the whole kit on a loop. Used by `?autoplay=kit` to exercise every ability. */
+export const kitInput = (): ((tick: number, self: PlayerState | null) => RawInput) => (tick, self) => {
+  const phase = tick % 150;
+  let buttons: number = Btn.Primary;
+  if (phase === 0) buttons |= Btn.Ability1;
+  if (phase === 50) buttons |= Btn.Ability2;
+  if (phase === 100) buttons |= Btn.Ultimate;
+  if (phase > 120) buttons = 0; // let a charge weapon release
+  return { moveX: 0, moveZ: 0, yaw: self?.yaw ?? 0, pitch: -0.15, buttons };
+};

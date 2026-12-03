@@ -68,7 +68,7 @@ export class RoomManager {
             if (this.rooms.size >= MAX_ROOMS) return reject('server full');
             target = this.createRoom(code || undefined);
           }
-          const joined = target.join(transport, msg.name.slice(0, 16) || 'Player');
+          const joined = target.join(transport, msg.name.slice(0, 16) || 'Player', msg.hero);
           if (!joined) return reject('room full');
           room = target;
           conn = joined;

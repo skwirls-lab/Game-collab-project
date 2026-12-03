@@ -44,3 +44,40 @@ test('a scripted duel: shots, hit feedback, an elimination in the feed, and a re
   await a.close();
   await b.close();
 });
+
+test('every primitive has a visual and a sound cue, and fires without errors', async ({ browser }) => {
+  // The fixture hero uses one primitive of every kind. A second player stands by as an observer.
+  const a = await browser.newPage();
+  const b = await browser.newPage();
+  const errors = [...watchErrors(a), ...watchErrors(b)];
+  await a.goto('/?autoplay=kit&hero=sampler');
+  await a.waitForFunction(() => (window as any).__game?.state === 'joined');
+  const room = await a.evaluate(() => (window as any).__game.room as string);
+  await b.goto(`/?room=${room}`);
+  await b.waitForFunction(() => (window as any).__game?.state === 'joined');
+
+  const kinds = ['hitscan', 'projectile', 'melee', 'beam', 'dash', 'leap', 'barrier', 'zone', 'mine', 'selfBuff', 'allyBuff', 'areaBuff'];
+  for (const page of [a, b]) {
+    await page.waitForFunction(
+      (want) => {
+        const g = (window as any).__game;
+        return want.every((k: string) => (g.presented[k] ?? 0) > 0 && (g.cues[`primitive.${k}`] ?? 0) > 0);
+      },
+      kinds,
+      { timeout: 45_000 },
+    );
+  }
+  // Both saw ability-made objects appear in the world.
+  await a.waitForFunction(() => (window as any).__game.counts.effects > 5);
+  await b.waitForFunction(() => (window as any).__game.counts.effects > 5);
+  const seen = new Set<string>();
+  await expect
+    .poll(async () => {
+      for (const k of (await b.evaluate(() => (window as any).__game.entityKinds)) as string[]) seen.add(k);
+      return ['projectile', 'wall', 'zone', 'mine'].every((k) => seen.has(k));
+    }, { timeout: 30_000, intervals: [50] })
+    .toBe(true);
+  expect(errors).toEqual([]);
+  await a.close();
+  await b.close();
+});

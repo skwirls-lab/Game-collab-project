@@ -1,5 +1,5 @@
 # Build progress
-Current phase: 3   Last gate passed: G2   Updated: 2026-12-03
+Current phase: 4   Last gate passed: G3   Updated: 2026-12-03
 
 ## Inputs
 Project ID: present (test-hero-shooter)   Deploy identity: present (keyless, probe verified)   Region: us-east1
@@ -29,16 +29,16 @@ Docker: available locally
 - [x] 2.3 `hitscan` with spread, falloff, critical hits, ammo and reload — seeded spread shared by client and server; events ride in snapshots until acknowledged (exactly-once test under 5% loss)
 - [x] 2.4 Client fire prediction — predicted tracers and ammo, hit marker, health, elimination feed, respawn timer; browser duel test
 - [x] 2.5 Lag compensation test suite — 8 tests: 100 ms, control, 200 ms, 600 ms clamp, head hits, cover fairness (honest shooter and aimbot)
-- [ ] 3.1 `HeroDef` and `AbilityDef` types, hero registry, cooldowns, cast times, targeting modes
-- [ ] 3.2 Status system and effects
-- [ ] 3.3 Entity system
-- [ ] 3.4 Primitives
-- [ ] 3.5 Primitives
-- [ ] 3.6 Primitives
-- [ ] 3.7 Ultimate charge and activation
-- [ ] 3.8 Test hero defined purely as data in a test fixture, exercising one primitive of each kind
-- [ ] 3.9 Presentation hooks
-- [ ] 3.10 `docs/howto/add-a-primitive
+- [x] 3.1 `HeroDef` and `AbilityDef` types, hero registry, cooldowns, cast times, targeting modes — targeting is implied by the primitive (aim, ground point, ally under crosshair); tests for cooldown, hold, cast time, interruption
+- [x] 3.2 Status system and effects — stacking, refresh, expiry, stun, slow/haste, regen, bonus health
+- [x] 3.3 Entity system — projectiles, walls, domes, zones, mines; in snapshots; interpolated on the client (observer test)
+- [x] 3.4 Primitives: projectile, melee, beam, charged shot — unit tests; beam and melee lag-compensation tests
+- [x] 3.5 Primitives: dash, leap — predicted; error mean < 1 cm, p99 < 10 cm, no snaps at 100 +- 30 ms while dashing and vaulting
+- [x] 3.6 Primitives: barrier, zone, mine, buffs — ray-versus-barrier order, ally pass-through, dome crossing, piercing
+- [x] 3.7 Ultimate charge and activation — every rule of 5.4 tested
+- [x] 3.8 Test hero defined purely as data, exercising one primitive of each kind — `heroes/sampler.ts`; runs from its definition alone (D7)
+- [x] 3.9 Presentation hooks — `vfx/hooks.ts` default visual and cue per primitive, per-ability overrides; browser test fires all twelve on two pages
+- [x] 3.10 `docs/howto/add-a-primitive.md` and `add-a-hero.md`
 - [ ] 4.1 Bulwark as data, with hero tests
 - [ ] 4.2 Skirmisher
 - [ ] 4.3 Mender, including ally targeting under the crosshair
@@ -87,6 +87,7 @@ Docker: available locally
 - G0 passed 2026-12-03: verify green locally and in CI, fresh clone builds.
 - G1 passed 2026-12-03 (hard): netcode suite green; two-browser test green; deployed build passes the remote smoke.
 - G2 passed 2026-12-03 (hard): lag compensation suite green; scripted duel plays in the browser.
+- G3 passed 2026-12-03 (hard): 144 unit, 26 integration, 6 browser tests green; D7 demonstrated; determinism hash (now including all combat) identical in Node and Chromium.
 
 ## Known issues
 (none)

@@ -26,6 +26,8 @@ export interface HelloMsg {
   room: string;
   /** Reconnect token from an earlier Welcome, or 0. */
   token: number;
+  /** Requested hero id, or empty for the room's default. */
+  hero: string;
 }
 export interface WelcomeMsg {
   type: typeof Msg.Welcome;
@@ -153,8 +155,8 @@ export const quantizeInput = (c: InputCmd): InputCmd => ({
 // ---------------------------------------------------------------------------------------------
 const w = new ByteWriter(1024);
 
-export const encodeHello = (m: Omit<HelloMsg, 'type' | 'version'>): Uint8Array =>
-  w.reset().u8(Msg.Hello).u8(PROTOCOL_VERSION).str(m.name).str(m.room).u32(m.token).finish();
+export const encodeHello = (m: Omit<HelloMsg, 'type' | 'version' | 'hero'> & { hero?: string }): Uint8Array =>
+  w.reset().u8(Msg.Hello).u8(PROTOCOL_VERSION).str(m.name).str(m.room).u32(m.token).str(m.hero ?? '').finish();
 
 export const encodeWelcome = (m: Omit<WelcomeMsg, 'type'>): Uint8Array =>
   w.reset().u8(Msg.Welcome).u8(m.playerId).u32(m.tick).str(m.room).u32(m.token).str(m.mapId).finish();
@@ -444,7 +446,7 @@ export const decodeClientMsg = (data: Uint8Array): ClientMsg => {
   switch (type) {
     case Msg.Hello: {
       const version = r.u8();
-      return { type, version, name: r.str(), room: r.str(), token: r.u32() };
+      return { type, version, name: r.str(), room: r.str(), token: r.u32(), hero: r.str() };
     }
     case Msg.Input: {
       const ackEvent = r.u32();

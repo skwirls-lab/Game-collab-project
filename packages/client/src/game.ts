@@ -1,15 +1,19 @@
 import * as THREE from 'three';
-import { TUNING, abilityOf, aimDir, createEnv, runDeterminismScript, shotRays, testArena, type MapDef, type PlayerState, type SimEnv, type SnapshotMsg } from '@game/shared';
+import { SLOT_PRIMARY, TUNING, abilityOf, createEnv, runDeterminismScript, testArena, type GameEvent, type Intent, type MapDef, type PlayerState, type SimEnv, type SnapshotMsg, type Vec3 } from '@game/shared';
+import { Cues } from './audio/cues';
 import type { Params } from './app/params';
-import { hunterInput, wanderInput } from './core/autoInput';
+import { hunterInput, kitInput, wanderInput } from './core/autoInput';
 import { resolveServerUrl } from './core/config';
 import { Connection, type SocketHandlers, type SocketLike } from './core/connection';
 import { NetClient, type RawInput } from './core/netClient';
 import { Input } from './input/input';
 import { buildArena } from './render/arena';
+import { EntityViews } from './render/entities';
 import { RemotePlayers } from './render/remotePlayers';
 import { Tracers } from './render/tracers';
 import { Hud } from './ui/hud';
+import { Effects } from './vfx/effects';
+import { present, presented, type PresentCtx, type PrimitiveUse } from './vfx/hooks';
 import { NetOverlay } from './ui/netOverlay';
 
 const MAPS: Record<string, MapDef> = { [testArena.id]: testArena };
@@ -38,6 +42,9 @@ export class Game {
   readonly overlay: NetOverlay;
   private readonly remotes = new RemotePlayers();
   private readonly tracers = new Tracers();
+  private readonly effects = new Effects();
+  readonly cues = new Cues();
+  private readonly entityViews: EntityViews;
   readonly hud: Hud;
   /** Last shot counter seen for each remote player, to show their shots. */
   private readonly remoteShots = new Map<number, number>();
@@ -66,7 +73,8 @@ export class Game {
     // The map is fixed for now; later the Welcome message chooses it.
     const map = MAPS[testArena.id]!;
     this.env = createEnv(map);
-    this.scene.add(buildArena(map), this.remotes.group, this.tracers.object);
+    this.entityViews = new EntityViews(this.env.heroes);
+    this.scene.add(buildArena(map), this.remotes.group, this.tracers.object, this.effects.group, this.entityViews.group);
 
     this.input = new Input(canvas);
     this.statusEl = document.createElement('div');
@@ -91,6 +99,9 @@ export class Game {
     if (params.autoplay === 'duel') {
       const hunt = hunterInput(seed);
       this.auto = (tick) => hunt(tick, this.net.predicted, this.net.remotePlayers(performance.now()));
+    } else if (params.autoplay === 'kit') {
+      const kit = kitInput();
+      this.auto = (tick) => kit(tick, this.net.predicted);
     } else if (params.autoplay === 'wander') {
       const wander = wanderInput(seed);
       this.auto = (tick) => wander(tick, this.net.predicted?.pos ?? null);
@@ -101,16 +112,12 @@ export class Game {
       env: this.env,
       name: params.name || 'Player',
       room: params.room,
+      hero: params.hero,
       send: (data) => this.conn.send(data),
       sampleInput: (tick) => (this.auto ? this.auto(tick) : this.input.sample()),
     });
-    this.net.onIntent = (it, p) => {
-      if (it.kind === 'primary') this.showShot(p.id, p.hero, p.pos, p.yaw, p.pitch, it.seq, performance.now(), true);
-    };
-    this.net.onEvent = (e) => {
-      const heroOf = (id: number): number => this.net.latest?.players.find((v) => v.id === id)?.hero ?? 0;
-      this.hud.onEvent(e, this.net.playerId, performance.now(), (hero, slot) => abilityOf(this.env.heroes[hero]!, slot).name, heroOf);
-    };
+    this.net.onIntent = (it, p) => this.presentIntent(it, p, true);
+    this.net.onEvent = (e) => this.onGameEvent(e);
     this.net.onSnapshot = (snap) => this.showRemoteShots(snap);
     this.conn.onOpen = () => {
       this.statusEl.textContent = 'connected';
@@ -157,6 +164,8 @@ export class Game {
     }
     this.remotes.update(this.net.remotePlayers(now));
     this.tracers.update(now);
+    this.effects.update(now);
+    this.entityViews.update(this.net.entities(now));
     const self = this.net.predicted;
     this.hud.update(self, self ? this.env.heroes[self.hero]! : null, now);
     this.hintEl.hidden = this.input.locked || this.params.autoplay !== '';
@@ -174,26 +183,63 @@ export class Game {
     this.overlay.update(this.net, now, this.fps);
   }
 
-  /** Draw the tracers of one shot. `own` shots start low and to the right, where the weapon will be. */
-  private showShot(id: number, heroIdx: number, feet: { x: number; y: number; z: number }, yaw: number, pitch: number, seq: number, now: number, own: boolean): void {
-    const prim = this.env.heroes[heroIdx]?.primary.primitive;
-    if (!prim || prim.kind !== 'hitscan') return;
-    const eye = { x: feet.x, y: feet.y + TUNING.eyeHeight, z: feet.z };
-    const f = aimDir(yaw, 0);
-    const from = own ? { x: eye.x - f.z * 0.25 + f.x * 0.5, y: eye.y - 0.22, z: eye.z + f.x * 0.25 + f.z * 0.5 } : { x: eye.x + f.x * 0.5, y: eye.y - 0.15, z: eye.z + f.z * 0.5 };
-    for (const r of shotRays(this.env.col, eye, yaw, pitch, prim, id, seq)) {
-      this.tracers.add(from, { x: eye.x + r.dir.x * r.dist, y: eye.y + r.dir.y * r.dist, z: eye.z + r.dir.z * r.dist }, now);
+  private presentCtx(now: number): PresentCtx {
+    return { env: this.env, effects: this.effects, tracers: this.tracers, cues: this.cues, now };
+  }
+
+  /** Show what a player's step did: a shot, an ability, or a landing. */
+  private presentIntent(it: Pick<Intent, 'kind' | 'slot' | 'seq'>, p: { id: number; hero: number; team: number; pos: Vec3; yaw: number; pitch: number }, own: boolean): void {
+    const hero = this.env.heroes[p.hero];
+    if (!hero) return;
+    const ctx = this.presentCtx(performance.now());
+    const base: Omit<PrimitiveUse, 'prim'> = { hero, slot: it.slot, playerId: p.id, team: p.team, pos: p.pos, yaw: p.yaw, pitch: p.pitch, shotSeq: it.seq, own };
+    if (it.kind === 'primary') {
+      present(ctx, { ...base, prim: hero.primary.primitive });
+    } else if (it.kind === 'ability') {
+      for (const prim of abilityOf(hero, it.slot).primitives) present(ctx, { ...base, prim });
+      this.cues.play(`ability.${hero.id}.${it.slot}`, p.pos, own);
+    } else {
+      this.effects.ring(p.pos, 0xffffff, 2.5, ctx.now);
+      this.cues.play('land', p.pos, own);
+    }
+  }
+
+  private onGameEvent(e: GameEvent): void {
+    const now = performance.now();
+    const viewOf = (id: number) => this.net.latest?.players.find((v) => v.id === id);
+    this.hud.onEvent(e, this.net.playerId, now, (hero, slot) => abilityOf(this.env.heroes[hero]!, slot).name, (id) => viewOf(id)?.hero ?? 0);
+    switch (e.kind) {
+      case 'cast':
+      case 'land': {
+        // Our own casts were already shown from prediction.
+        if (e.player === this.net.playerId) break;
+        const v = viewOf(e.player);
+        if (v) this.presentIntent({ kind: e.kind === 'cast' ? 'ability' : 'land', slot: e.slot, seq: v.shotSeq }, v, false);
+        break;
+      }
+      case 'explode':
+        this.effects.burst(e.pos, e.team === 0 ? 0x5ce1ff : 0xff9a3c, 1.6, now, 320);
+        this.cues.play('explode', e.pos);
+        break;
+      case 'hit':
+        if (e.attacker === this.net.playerId) this.cues.play(e.killed ? 'hit.kill' : e.crit ? 'hit.crit' : 'hit');
+        if (e.victim === this.net.playerId) this.cues.play('hurt');
+        break;
+      case 'barrierHit':
+        this.effects.burst(e.pos, 0xffffff, e.broke ? 1.5 : 0.3, now, e.broke ? 400 : 120);
+        break;
+      default:
+        break;
     }
   }
 
   private showRemoteShots(snap: SnapshotMsg): void {
-    const now = performance.now();
     for (const v of snap.players) {
       if (v.id === this.net.playerId) continue;
       const last = this.remoteShots.get(v.id);
       this.remoteShots.set(v.id, v.shotSeq);
       if (last === undefined || last === v.shotSeq || !v.alive) continue;
-      this.showShot(v.id, v.hero, v.pos, v.yaw, v.pitch, v.shotSeq, now, false);
+      this.presentIntent({ kind: 'primary', slot: SLOT_PRIMARY, seq: v.shotSeq }, v, false);
     }
   }
 
@@ -208,7 +254,10 @@ export class Game {
       get playerId() { return game.net.playerId; },
       get self() { const p: PlayerState | null = game.net.predicted; return p ? { alive: p.alive, health: p.health, ammo: p.ammo, team: p.team, hero: p.hero, shotSeq: p.shotSeq } : null; },
       get feed() { return [...game.hud.feed]; },
-      get counts() { return { ...game.hud.counts, tracers: game.tracers.count }; },
+      get counts() { return { ...game.hud.counts, tracers: game.tracers.count, effects: game.effects.count, entities: game.entityViews.count }; },
+      get presented() { return { ...presented }; },
+      get cues() { return Object.fromEntries(game.cues.played); },
+      get entityKinds() { return game.net.entities(performance.now()).map((e) => e.kind); },
       get pos() { return game.net.predicted ? { ...game.net.predicted.pos } : null; },
       get remotes() { return game.net.remotePlayers(performance.now()).map((p) => ({ id: p.id, team: p.team, alive: p.alive, pos: { ...p.pos } })); },
       get metrics() { return { ...game.net.metrics, errors: undefined }; },

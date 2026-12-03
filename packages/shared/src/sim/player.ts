@@ -49,11 +49,6 @@ export const stepPlayer = (p: PlayerState, input: InputCmd, env: SimEnv): readon
   const pressed = input.buttons & ~p.prevButtons;
 
   // --- Timers ---
-  if (p.statuses.length > 0) {
-    let expired = false;
-    for (const s of p.statuses) if (--s.ticks <= 0) expired = true;
-    if (expired) p.statuses = p.statuses.filter((s) => s.ticks > 0);
-  }
   if (p.cd[0] > 0) p.cd[0]--;
   if (p.cd[1] > 0) p.cd[1]--;
   if (p.ultActiveTicks > 0) p.ultActiveTicks--;
@@ -113,6 +108,13 @@ export const stepPlayer = (p: PlayerState, input: InputCmd, env: SimEnv): readon
   if (landed && p.leapSlot !== SLOT_NONE) {
     (intents ??= []).push({ kind: 'land', slot: p.leapSlot, mult: 1, seq: p.shotSeq, viewTick: input.viewTick });
     p.leapSlot = SLOT_NONE;
+  }
+
+  // Statuses count down after they have applied for this tick, so a status of N ticks affects N steps.
+  if (p.statuses.length > 0) {
+    let expired = false;
+    for (const s of p.statuses) if (--s.ticks <= 0) expired = true;
+    if (expired) p.statuses = p.statuses.filter((s) => s.ticks > 0);
   }
 
   p.prevButtons = input.buttons;

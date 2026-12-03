@@ -21,3 +21,9 @@
 - 2026-12-03 Reliable events do not use a separate message type. Each connection has a queue of events with consecutive ids; every snapshot carries the unacknowledged ones and every input acknowledges the highest id seen. Simple, and loss-tolerant without a second channel.
 - 2026-12-03 Within a tick, players act in id order, so if two players would eliminate each other on the same tick the lower id wins. Accepted for the proof of concept.
 - 2026-12-03 The whole ability resolver (all primitives, entities, barriers) was written alongside phase 2 because hitscan needs the same barrier and targeting code. Phase 3 is therefore mostly tests, the fixture hero, client presentation hooks and the how-to guides.
+- 2026-12-03 A status of N ticks affects exactly N steps of its holder: statuses count down at the end of the holder's step.
+- 2026-12-03 A dash moves at full speed on every one of its ticks (7 m in 0.2 s is exactly 7 m), and a targeted leap stops dead on landing instead of sliding past the aimed point.
+- 2026-12-03 Area effects measure distance to the body's surface (0.6 m from its axis), so a direct hit counts as the centre of the blast.
+- 2026-12-03 The hello message carries a requested hero id (protocol version 2). Until hero select exists, the room honours any registered id; `?hero=` sets it.
+- 2026-12-03 Two engine test heroes are registered but never offered to players: `trainee` (plain rifle, dash, vault) and `sampler` (every primitive once). The determinism script plays both, so every primitive is checked for bit-identical results in Node and Chromium.
+- 2026-12-03 Sounds are requested by cue name through `audio/cues.ts`. Until the audio library is built in phase 7 a cue is only counted.

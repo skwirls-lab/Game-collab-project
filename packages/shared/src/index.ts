@@ -8,6 +8,7 @@ export * from './maps/types';
 export * from './maps/testArena';
 export * from './heroes/types';
 export * from './heroes/trainee';
+export * from './heroes/sampler';
 export * from './heroes/registry';
 export * from './sim/tuning';
 export * from './sim/types';

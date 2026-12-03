@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PROTOCOL_VERSION } from '../constants';
 import { DecodeError } from '../math/bytes';
 import { Prng } from '../math/prng';
 import type { GameEvent } from '../sim/events';
@@ -13,7 +14,7 @@ const cmd = (tick: number, over: Partial<InputCmd> = {}): InputCmd =>
 
 describe('protocol round trips', () => {
   it('hello / welcome / reject / ping / pong', () => {
-    expect(decodeClientMsg(encodeHello({ name: 'Pip', room: 'ABCD', token: 77 }))).toEqual({ type: Msg.Hello, version: 1, name: 'Pip', room: 'ABCD', token: 77 });
+    expect(decodeClientMsg(encodeHello({ name: 'Pip', room: 'ABCD', token: 77, hero: 'mender' }))).toEqual({ type: Msg.Hello, version: PROTOCOL_VERSION, name: 'Pip', room: 'ABCD', token: 77, hero: 'mender' });
     expect(decodeServerMsg(encodeWelcome({ playerId: 3, tick: 123456, room: 'ABCD', token: 9, mapId: 'test-arena' }))).toEqual({
       type: Msg.Welcome, playerId: 3, tick: 123456, room: 'ABCD', token: 9, mapId: 'test-arena',
     });

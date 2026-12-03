@@ -21,6 +21,8 @@ export interface NetClientOptions {
   /** Room code, or empty to create a room. */
   room: string;
   token?: number;
+  /** Requested hero id. */
+  hero?: string;
 }
 
 export interface NetMetrics {
@@ -78,6 +80,7 @@ export class NetClient {
   private readonly sendRaw: (data: Uint8Array) => void;
   private readonly sampleInput: (tick: number) => RawInput;
   private readonly name: string;
+  private readonly hero: string;
 
   // Clock: serverTick(now) = now / TICK_MS + offset
   private offset = 0;
@@ -122,6 +125,7 @@ export class NetClient {
     this.sendRaw = opts.send;
     this.sampleInput = opts.sampleInput;
     this.name = opts.name;
+    this.hero = opts.hero ?? '';
     this.roomCode = opts.room;
     this.token = opts.token ?? 0;
   }
@@ -130,7 +134,7 @@ export class NetClient {
   start(now: number): void {
     this.state = 'connecting';
     this.lastNow = now;
-    this.send(encodeHello({ name: this.name, room: this.roomCode, token: this.token }));
+    this.send(encodeHello({ name: this.name, room: this.roomCode, token: this.token, hero: this.hero }));
   }
 
   private send(data: Uint8Array): void {

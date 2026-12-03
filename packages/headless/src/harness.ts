@@ -13,6 +13,8 @@ export interface SimClientOptions {
   frameMs?: number;
   input?: (tick: number, client: SimClient) => RawInput;
   seed?: number;
+  /** Hero id to join as. */
+  hero?: string;
 }
 
 /** A complete client (real NetClient, real protocol) attached to the room through a simulated link. */
@@ -115,7 +117,7 @@ export class Harness {
   addClient(opts: SimClientOptions = {}): SimClient {
     const c = new SimClient(this, this.clients.length, opts);
     // The join itself is not subject to lag: connection set-up is outside what these tests measure.
-    c.conn = this.room.join({ send: (data) => c.down.send(data, this.timeMs), close: () => (c.conn = null) }, c.net.roomCode);
+    c.conn = this.room.join({ send: (data) => c.down.send(data, this.timeMs), close: () => (c.conn = null) }, opts.name ?? 'client', opts.hero);
     if (!c.conn) throw new Error('room full');
     c.net.state = 'connecting';
     c.nextFrameAt = this.timeMs;
