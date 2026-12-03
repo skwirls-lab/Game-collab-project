@@ -14,7 +14,7 @@ export const ravager: HeroDef = {
       weapon: 'breakerFists',
     },
   },
-  stats: { health: 400, speed: 5.5, hitboxScale: 1.2 },
+  stats: { health: 500, speed: 6, hitboxScale: 1.2 },
   primary: {
     name: 'Breaker Fists',
     mode: 'auto',
@@ -22,7 +22,7 @@ export const ravager: HeroDef = {
     ammo: 0,
     ammoPerShot: 0,
     reloadTime: 0,
-    primitive: { kind: 'melee', range: 3, coneDeg: 60, onHit: [{ kind: 'damage', amount: 40 }] },
+    primitive: { kind: 'melee', range: 3, coneDeg: 60, onHit: [{ kind: 'damage', amount: 45 }] },
   },
   ability1: {
     name: 'Cannonball',
@@ -33,7 +33,7 @@ export const ravager: HeroDef = {
   ability2: {
     name: 'Catch Breath',
     description: 'Steady yourself and win back a good share of your health over a few seconds.',
-    cooldown: 11,
+    cooldown: 8,
     primitives: [{ kind: 'selfBuff', effects: [{ kind: 'status', status: 'regen', mag: 50, duration: 3 }] }],
   },
   ultimate: {

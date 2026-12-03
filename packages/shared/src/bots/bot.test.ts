@@ -241,13 +241,44 @@ describe('the second trio', () => {
     const me = tw.add(0, -6, 20, { hero: heroIndex('ravager'), yaw: yawFromDir(12, 0) });
     const foe = tw.add(1, 6, 20, { hero: heroIndex('bulwark') });
     tw.bot(me, 1);
-    tw.run(300);
+    // The enemy is kept on its feet, so that there is someone to beat on for as long as the test watches.
+    const dealt = (): number => statsOf(tw.w, me.id).damage;
+    const patchUp = (): void => {
+      if (foe.health < 200) foe.health = maxHealthOf(tw.env, foe);
+    };
+    tw.run(300, patchUp);
     expect(Math.hypot(me.pos.x - foe.pos.x, me.pos.z - foe.pos.z)).toBeLessThan(3.2);
-    expect(maxHealthOf(tw.env, foe) - foe.health).toBeGreaterThanOrEqual(160);
+    expect(dealt()).toBeGreaterThanOrEqual(160);
     // Once in reach it stays there and keeps swinging: at least three of the next four swings land.
-    foe.health = maxHealthOf(tw.env, foe);
-    tw.run(120, () => expect(Math.hypot(me.pos.x - foe.pos.x, me.pos.z - foe.pos.z)).toBeLessThan(4.5));
-    expect(maxHealthOf(tw.env, foe) - foe.health).toBeGreaterThanOrEqual(120);
+    const before = dealt();
+    tw.run(120, () => {
+      patchUp();
+      expect(Math.hypot(me.pos.x - foe.pos.x, me.pos.z - foe.pos.z)).toBeLessThan(4.5);
+    });
+    expect(dealt() - before).toBeGreaterThanOrEqual(3 * 45);
+  });
+
+  it('a brawler on its way to the point turns aside for an enemy its fists cannot reach; a rifle shoots and walks on', () => {
+    const pass = (hero: string): { hurt: number; nearest: number } => {
+      const tw = new BotWorld(testArena);
+      Object.assign(tw.w.match, newMatch('control'), { phase: 'playing' });
+      // The way to the point runs along z = 4; the enemy stands seven metres to one side of it.
+      const me = tw.add(0, -20, 0, { hero: heroIndex(hero), yaw: yawFromDir(1, 0) });
+      const foe = tw.add(1, -10, -3, { hero: heroIndex('bulwark') });
+      tw.bot(me, 1);
+      let nearest = Infinity;
+      tw.run(300, () => {
+        me.cd[0] = 600; // on foot: the leap would cover the gap by itself
+        nearest = Math.min(nearest, Math.hypot(me.pos.x - foe.pos.x, me.pos.z - foe.pos.z));
+      });
+      return { hurt: maxHealthOf(tw.env, foe) - foe.health, nearest };
+    };
+    const brawler = pass('ravager');
+    expect(brawler.nearest).toBeLessThan(3);
+    expect(brawler.hurt).toBeGreaterThanOrEqual(4 * 45);
+    const rifle = pass('skirmisher');
+    expect(rifle.nearest).toBeGreaterThan(6);
+    expect(rifle.hurt).toBeGreaterThan(100);
   });
 
   it('a brawler holding the point goes for an enemy who steps onto it, and stays on it', () => {
@@ -348,6 +379,27 @@ describe('roles', () => {
     expect(ally.health).toBeGreaterThan(maxHealthOf(tw.env, ally) * 0.85);
     expect(statsOf(tw.w, me.id).healing).toBeGreaterThan(100);
     expect(bot.info.abilityUses[0] + bot.info.abilityUses[1]).toBeGreaterThan(0);
+  });
+
+  it('a hurt support under fire keeps its ally-or-self ability for itself when its teammate does not need it', () => {
+    for (const hero of ['mender', 'hexer']) {
+      const tw = new BotWorld(testArena);
+      // Walking up behind its tank, so the tank is what the crosshair rests on.
+      const me = tw.add(0, -6, 20, { hero: heroIndex(hero), yaw: yawFromDir(1, 0) });
+      const tank = tw.add(0, 2, 20, { hero: heroIndex('bulwark') });
+      me.health = 110;
+      const bot = tw.bot(me, 1);
+      const slot = [HEROES[me.hero]!.ability1, HEROES[me.hero]!.ability2].findIndex((a) => abilityUse(a) === 'healAlly');
+      let mine = false, theirs = false;
+      tw.run(120, () => {
+        if (bot.info.abilityUses[slot] === 0) me.health -= 0.6; // something is shooting at it
+        mine ||= me.bonusHealth > 0 || hasStatus(me, 'regen');
+        theirs ||= tank.bonusHealth > 0 || hasStatus(tank, 'regen');
+      });
+      expect(bot.info.abilityUses[slot], hero).toBe(1);
+      expect(mine, hero).toBe(true);
+      expect(theirs, hero).toBe(false);
+    }
   });
 
   it('a support follows its tank rather than going to the point alone', () => {

@@ -136,10 +136,10 @@ describe('Bulwark (Brakka Stonehull)', () => {
 });
 
 describe('Skirmisher (Pip Quickwater)', () => {
-  it('stats: 200 health, 5.5 m/s, ultimate costs 1500', () => {
+  it('stats: 200 health, 5.5 m/s, ultimate costs 2600', () => {
     const h = HEROES[S]!;
     expect(h.stats).toEqual({ health: 200, speed: 5.5, hitboxScale: 1 });
-    expect(h.ultimate.chargeCost).toBe(1500);
+    expect(h.ultimate.chargeCost).toBe(2600);
   });
 
   it('Courier Carbine: 18 damage, double on the head, about 9 shots a second, 30 rounds, 1.5 s reload', () => {
@@ -192,14 +192,14 @@ describe('Skirmisher (Pip Quickwater)', () => {
     expect(a.cd[0]).toBe(secToTicks(6) - secToTicks(0.2) + 1);
   });
 
-  it('Special Delivery: bursts on a hero for about 90 at the centre, nothing beyond 4 m, half to yourself; 8 s cooldown', () => {
+  it('Special Delivery: bursts on a hero for about 90 at the centre, nothing beyond 4 m, half to yourself; 10 s cooldown', () => {
     const t = new TestWorld();
     const a = t.add(0, 0, Z, { hero: S });
     const direct = t.add(1, -9, Z, { hero: DUMMY });
     const edge = t.add(1, -9, Z + 5.2, { hero: DUMMY });
     t.aimAt(a, direct);
     t.tap(a, Btn.Ability2);
-    expect(a.cd[1]).toBe(secToTicks(8));
+    expect(a.cd[1]).toBe(secToTicks(10));
     t.step(secToTicks(1.2) + 2);
     expect(200 - direct.health).toBeGreaterThan(80);
     expect(200 - direct.health).toBeLessThanOrEqual(90);
@@ -220,7 +220,7 @@ describe('Skirmisher (Pip Quickwater)', () => {
   it('Rush Hour: 8 s of 1.4x fire rate, 1.25x speed and no ammunition use', () => {
     const t = new TestWorld();
     const a = t.add(0, -20, Z, { hero: S, yaw: -Math.PI / 2 });
-    a.ult = 1500;
+    a.ult = 2600;
     t.tap(a, Btn.Ultimate);
     expect(a.ultActiveTicks).toBe(secToTicks(8));
     const c = t.input(a);
@@ -239,13 +239,13 @@ describe('Skirmisher (Pip Quickwater)', () => {
 });
 
 describe('Mender (Odalys Wren)', () => {
-  it('stats: 200 health, 5.5 m/s, ultimate costs 1700', () => {
+  it('stats: 200 health, 5.5 m/s, ultimate costs 2400', () => {
     const h = HEROES[M]!;
     expect(h.stats).toEqual({ health: 200, speed: 5.5, hitboxScale: 1 });
-    expect(h.ultimate.chargeCost).toBe(1700);
+    expect(h.ultimate.chargeCost).toBe(2400);
   });
 
-  it('Lantern Bolt: a 45 m/s bolt, 45 damage to an enemy or 50 healing to an ally, 2 a second, 12 rounds, 1.5 s reload', () => {
+  it('Lantern Bolt: a 45 m/s bolt, 45 damage to an enemy or 35 healing to an ally, 2 a second, 12 rounds, 1.5 s reload', () => {
     const t = new TestWorld();
     const a = t.add(0, 0, Z, { hero: M });
     const enemy = t.add(1, -9, Z, { hero: DUMMY });
@@ -271,8 +271,8 @@ describe('Mender (Odalys Wren)', () => {
     heal.aimAt(b, ally);
     heal.tap(b, Btn.Primary);
     heal.step(20);
-    expect(ally.health).toBe(150);
-    expect(b.ult).toBeGreaterThanOrEqual(50); // healing charges the ultimate
+    expect(ally.health).toBe(135);
+    expect(b.ult).toBeGreaterThanOrEqual(35); // healing charges the ultimate
   });
 
   it('Flare Up: 70 healing to self and allies within 7 m, on a 10 s cooldown', () => {
@@ -312,7 +312,7 @@ describe('Mender (Odalys Wren)', () => {
     const outside = t.add(0, 9, Z, { hero: B });
     inside.health = 100;
     outside.health = 100;
-    a.ult = 1700;
+    a.ult = 2400;
     t.tap(a, Btn.Ultimate);
     expect(t.w.entities[0]).toMatchObject({ kind: 'zone', ttl: secToTicks(6) - 1 });
     t.step(TICK_RATE);

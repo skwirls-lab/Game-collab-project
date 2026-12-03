@@ -161,6 +161,8 @@ const healthFrac = (env: SimEnv, p: PlayerState): number => p.health / env.heroe
 const SLOT_BTN = [Btn.Ability1, Btn.Ability2, Btn.Ultimate] as const;
 const UNDER_FIRE_TICKS = 90;
 const LOW_HEALTH = 0.35;
+/** A support spends an ally-or-self ability on itself below this share of its health. */
+const SELF_CARE = 0.7;
 const SEE_RANGE = 55;
 /** A detour may be at most this many times the length of the direct way. */
 const DETOUR_LIMIT = 1.5;
@@ -734,11 +736,16 @@ export const createBot = (levelIndex: number, seed: number): Bot => {
               if (!env.col.lineOfSight(eye, chestOf(a, scaleOf(a)))) continue;
               if (!who || healthFrac(env, a) < healthFrac(env, who)) who = a;
             }
-            if (who) {
+            // With nobody under the crosshair it falls to ourselves: when we are the one who needs it
+            // most, look at the ground so that it does.
+            const selfNeed = frac < SELF_CARE && (underFire || frac < LOW_HEALTH + 0.1);
+            if (selfNeed && (!who || frac < healthFrac(env, who))) {
+              flickYaw = yaw;
+              flickPitch = -1.2;
+              go = true;
+            } else if (who) {
               aimAt(chestOf(who, scaleOf(who)));
               go = true;
-            } else if (underFire && frac < 0.7) {
-              go = true; // nobody in the crosshair: it falls to ourselves
             }
             break;
           }

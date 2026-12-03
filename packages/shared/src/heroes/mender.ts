@@ -25,7 +25,7 @@ export const mender: HeroDef = {
     primitive: {
       kind: 'projectile', speed: 45, gravity: 0, radius: 0.25, lifetime: 2,
       onHitEnemy: [{ kind: 'damage', amount: 45 }],
-      onHitAlly: [{ kind: 'heal', amount: 50 }],
+      onHitAlly: [{ kind: 'heal', amount: 35 }],
     },
   },
   ability1: {
@@ -44,7 +44,7 @@ export const mender: HeroDef = {
     name: 'Guiding Light',
     description: 'Flood the ground around you with light that rapidly heals allies standing in it.',
     cooldown: 0,
-    chargeCost: 1700,
+    chargeCost: 2400,
     activeTime: 6,
     primitives: [{ kind: 'zone', radius: 8, duration: 6, placement: 'self', affects: 'allies', effects: [{ kind: 'heal', amount: 90 }] }],
   },

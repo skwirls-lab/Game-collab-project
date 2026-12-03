@@ -22,22 +22,22 @@ export const hexer: HeroDef = {
     ammo: 100,
     ammoPerShot: 20,
     reloadTime: 1.5,
-    primitive: { kind: 'beam', range: 14, radius: 0.15, onHit: [{ kind: 'damage', amount: 75 }] },
+    primitive: { kind: 'beam', range: 16, radius: 0.15, onHit: [{ kind: 'damage', amount: 90 }] },
   },
   ability1: {
     name: 'Hum',
     description: 'Set a healing note on the ally you are looking at for a few seconds. With nobody in view, it settles on you.',
     cooldown: 8,
-    primitives: [{ kind: 'allyBuff', range: 20, effects: [{ kind: 'status', status: 'regen', mag: 35, duration: 5 }] }],
+    primitives: [{ kind: 'allyBuff', range: 20, effects: [{ kind: 'status', status: 'regen', mag: 55, duration: 5 }] }],
   },
   ability2: {
     name: 'Discord',
     description: 'Sour the ground at the spot you are looking at: enemies inside are slowed and take more damage.',
-    cooldown: 12,
+    cooldown: 10,
     primitives: [
       {
         kind: 'zone', radius: 5, duration: 6, placement: 'groundPoint', range: 20, affects: 'enemies',
-        effects: [{ kind: 'status', status: 'slow', mag: 0.3, duration: 0 }, { kind: 'status', status: 'vulnerable', mag: 0.25, duration: 0 }],
+        effects: [{ kind: 'status', status: 'slow', mag: 0.3, duration: 0 }, { kind: 'status', status: 'vulnerable', mag: 0.35, duration: 0 }],
       },
     ],
   },
@@ -45,7 +45,7 @@ export const hexer: HeroDef = {
     name: 'Crescendo',
     description: 'You and every ally close by hit harder and run faster for a while.',
     cooldown: 0,
-    chargeCost: 1900,
+    chargeCost: 2600,
     activeTime: 8,
     primitives: [
       {

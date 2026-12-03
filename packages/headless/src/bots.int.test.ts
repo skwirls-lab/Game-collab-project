@@ -86,4 +86,15 @@ describe.each(['control', 'tdm'] as const)('twenty bot matches of %s with all si
       for (const slot of [0, 1, 2]) expect(total((p) => p.abilityUses[slot]!) / MATCHES, `${h.id} slot ${slot} uses per match`).toBeGreaterThan(0.5);
     }
   });
+
+  // A coarse balance gate: twenty matches cannot show a hero is ten points off, but they do show one
+  // that nearly always wins or loses against its role-mate (before tuning, one hero won 1 of 20).
+  // `npm run sim:balance` is the real measurement.
+  it('no hero nearly always wins or nearly always loses', () => {
+    for (const h of PLAYABLE_HEROES) {
+      const wins = results.filter((r) => r.winner <= 1 && r.players.some((p) => p.hero === h.id && p.team === r.winner)).length;
+      expect(wins, `${h.id} wins of ${MATCHES}`).toBeGreaterThanOrEqual(3);
+      expect(wins, `${h.id} wins of ${MATCHES}`).toBeLessThanOrEqual(MATCHES - 3);
+    }
+  });
 });

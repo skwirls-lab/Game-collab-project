@@ -18,12 +18,12 @@ export const longshot: HeroDef = {
   primary: {
     name: 'Longglass',
     mode: 'charge',
-    fireInterval: 0.5,
+    fireInterval: 0.4,
     ammo: 5,
     ammoPerShot: 1,
     reloadTime: 2,
     // 20 damage on a tap, 120 after a full second's hold.
-    charge: { maxTime: 1, minMult: 20 / 120 },
+    charge: { maxTime: 0.8, minMult: 20 / 120 },
     primitive: { kind: 'hitscan', rays: 1, spreadDeg: 0, range: 100, critMult: 2, onHit: [{ kind: 'damage', amount: 120 }] },
   },
   ability1: {
@@ -47,7 +47,7 @@ export const longshot: HeroDef = {
     name: 'Horizon Line',
     description: 'Take aim for a second, then fire a wide lance that passes through every hero and barrier in its way.',
     cooldown: 0,
-    chargeCost: 1800,
+    chargeCost: 2200,
     castTime: 1,
     castSlow: 0.5,
     primitives: [{ kind: 'hitscan', rays: 1, spreadDeg: 0, range: 60, radius: 0.6, pierce: true, critMult: 1, onHit: [{ kind: 'damage', amount: 250 }] }],

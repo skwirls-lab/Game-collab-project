@@ -34,7 +34,7 @@ export const skirmisher: HeroDef = {
   ability2: {
     name: 'Special Delivery',
     description: 'Lob a parcel that bursts on an enemy or after a moment. Mind your own toes.',
-    cooldown: 8,
+    cooldown: 10,
     primitives: [
       {
         kind: 'projectile', speed: 18, gravity: 14, radius: 0.22, lifetime: 1.2, loftDeg: 8, bounce: 0.4, explodeOnExpire: true,
@@ -47,7 +47,7 @@ export const skirmisher: HeroDef = {
     name: 'Rush Hour',
     description: 'For a few seconds: fire faster, run faster and never reload.',
     cooldown: 0,
-    chargeCost: 1500,
+    chargeCost: 2600,
     activeTime: 8,
     primitives: [
       {

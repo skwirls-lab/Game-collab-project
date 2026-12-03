@@ -54,19 +54,19 @@ describe('roster of six', () => {
 });
 
 describe('Ravager (Korrin Maul)', () => {
-  it('stats: 400 health, 5.5 m/s, tank hitbox, ultimate costs 1700', () => {
+  it('stats: 500 health, 6 m/s, tank hitbox, ultimate costs 1700', () => {
     const h = HEROES[R]!;
     expect(h.role).toBe('tank');
-    expect(h.stats).toEqual({ health: 400, speed: 5.5, hitboxScale: 1.2 });
+    expect(h.stats).toEqual({ health: 500, speed: 6, hitboxScale: 1.2 });
     expect(h.ultimate.chargeCost).toBe(1700);
     const t = new TestWorld();
     const a = t.add(0, -10, Z, { hero: R, yaw: -Math.PI / 2 });
     t.input(a).moveZ = 1;
     t.step(60);
-    expect(Math.hypot(a.vel.x, a.vel.z)).toBeCloseTo(5.5, 5);
+    expect(Math.hypot(a.vel.x, a.vel.z)).toBeCloseTo(6, 5);
   });
 
-  it('Breaker Fists: 40 damage, 2 swings a second, 3 m reach in a 60 degree cone, no ammunition', () => {
+  it('Breaker Fists: 45 damage, 2 swings a second, 3 m reach in a 60 degree cone, no ammunition', () => {
     const t = new TestWorld();
     const a = t.add(0, 0, Z, { hero: R, yaw: Math.PI / 2 }); // facing -X
     const front = t.add(1, -2.5, Z, { hero: DUMMY });
@@ -75,14 +75,14 @@ describe('Ravager (Korrin Maul)', () => {
     expect(a.ammo).toBe(0);
     t.input(a).buttons = Btn.Primary;
     t.step(1);
-    expect(front.health).toBe(160);
+    expect(front.health).toBe(155);
     expect(tooFar.health).toBe(200);
     expect(beside.health).toBe(200);
     t.step(secToTicks(0.5) - 1);
     expect(a.shotSeq).toBe(1);
     t.step(1);
     expect(a.shotSeq).toBe(2);
-    expect(front.health).toBe(120);
+    expect(front.health).toBe(110);
     t.step(TICK_RATE * 4);
     expect(a.shotSeq).toBe(10); // still swinging: nothing to reload
     expect(a.reloadTicks).toBe(0);
@@ -113,12 +113,12 @@ describe('Ravager (Korrin Maul)', () => {
     expect(20 - b.pos.x).toBeLessThan(14.6);
   });
 
-  it('Catch Breath: heals himself 150 over 3 s, on an 11 s cooldown', () => {
+  it('Catch Breath: heals himself 150 over 3 s, on an 8 s cooldown', () => {
     const t = new TestWorld();
     const a = t.add(0, 0, Z, { hero: R });
     a.health = 100;
     t.tap(a, Btn.Ability2);
-    expect(a.cd[1]).toBe(secToTicks(11));
+    expect(a.cd[1]).toBe(secToTicks(8));
     t.step(secToTicks(1) - 1);
     expect(a.health).toBeCloseTo(150, 4);
     t.step(secToTicks(2));
@@ -149,7 +149,7 @@ describe('Ravager (Korrin Maul)', () => {
     expect(hasStatus(enemy, 'stun')).toBe(true);
     expect(farEnemy.health).toBe(200);
     expect(ally.health).toBe(200);
-    expect(a.health).toBe(400);
+    expect(a.health).toBe(500);
     t.step(20);
     expect(enemy.pos.x).toBeLessThan(-5.5); // thrown back
     expect(hasStatus(enemy, 'stun')).toBe(true);
@@ -159,11 +159,11 @@ describe('Ravager (Korrin Maul)', () => {
 });
 
 describe('Longshot (Sable Finch)', () => {
-  it('stats: 200 health, 5.5 m/s, ultimate costs 1800', () => {
+  it('stats: 200 health, 5.5 m/s, ultimate costs 2200', () => {
     const h = HEROES[L]!;
     expect(h.role).toBe('damage');
     expect(h.stats).toEqual({ health: 200, speed: 5.5, hitboxScale: 1 });
-    expect(h.ultimate.chargeCost).toBe(1800);
+    expect(h.ultimate.chargeCost).toBe(2200);
   });
 
   const shoot = (holdTicks: number, height?: number): number => {
@@ -180,15 +180,16 @@ describe('Longshot (Sable Finch)', () => {
     return 450 - b.health;
   };
 
-  it('Longglass: a hold of up to 1 s charges the shot from 20 to 120 damage, with no loss over distance', () => {
-    expect(shoot(1)).toBeCloseTo(20 + 100 / 60, 4);
-    expect(shoot(30)).toBeCloseTo(70, 4);
-    expect(shoot(60)).toBeCloseTo(120, 4);
+  it('Longglass: a hold of up to 0.8 s charges the shot from 20 to 120 damage, with no loss over distance', () => {
+    expect(shoot(1)).toBeCloseTo(20 + 100 / 48, 4);
+    expect(shoot(24)).toBeCloseTo(70, 4);
+    expect(shoot(47)).toBeLessThan(118);
+    expect(shoot(48)).toBeCloseTo(120, 4);
     expect(shoot(200)).toBeCloseTo(120, 4); // holding longer adds nothing
   });
 
   it('Longglass: double damage on the head; 5 rounds and a 2 s reload', () => {
-    expect(shoot(60, 1.62 * 1.2)).toBeCloseTo(240, 4);
+    expect(shoot(48, 1.62 * 1.2)).toBeCloseTo(240, 4);
 
     const t = new TestWorld();
     const a = t.add(0, 15, Z, { hero: L });
@@ -197,7 +198,7 @@ describe('Longshot (Sable Finch)', () => {
       t.input(a).buttons = Btn.Primary;
       t.step(5);
       t.input(a).buttons = 0;
-      t.step(secToTicks(0.5) + 1);
+      t.step(secToTicks(0.4) + 1);
     }
     expect(a.shotSeq).toBe(5);
     expect(a.ammo).toBe(0);
@@ -270,7 +271,7 @@ describe('Longshot (Sable Finch)', () => {
     t.tap(first, Btn.Ability1); // Harbour Gate between them
     const wall = t.w.entities[0]!;
     expect(wall.hp).toBe(500);
-    a.ult = 1800;
+    a.ult = 2200;
     t.aimAt(a, { x: -20, y: 1.0, z: Z });
     t.tap(a, Btn.Ultimate);
     expect(a.ult).toBe(0);
@@ -290,7 +291,7 @@ describe('Longshot (Sable Finch)', () => {
     const t2 = new TestWorld();
     const c = t2.add(0, 0, 20, { hero: L });
     const d = t2.add(1, 0, 5, { hero: DUMMY }); // behind the thin wall
-    c.ult = 1800;
+    c.ult = 2200;
     t2.aimAt(c, d);
     t2.tap(c, Btn.Ultimate);
     t2.step(secToTicks(1));
@@ -299,26 +300,26 @@ describe('Longshot (Sable Finch)', () => {
 });
 
 describe('Hexer (Thistle Marrow)', () => {
-  it('stats: 200 health, 5.5 m/s, ultimate costs 1900', () => {
+  it('stats: 200 health, 5.5 m/s, ultimate costs 2600', () => {
     const h = HEROES[H]!;
     expect(h.role).toBe('support');
     expect(h.stats).toEqual({ health: 200, speed: 5.5, hitboxScale: 1 });
-    expect(h.ultimate.chargeCost).toBe(1900);
+    expect(h.ultimate.chargeCost).toBe(2600);
   });
 
-  it('Shard Song: a 14 m beam dealing 75 a second, 100 charge draining 20 a second, 1.5 s reload', () => {
+  it('Shard Song: a 16 m beam dealing 90 a second, 100 charge draining 20 a second, 1.5 s reload', () => {
     const t = new TestWorld();
     const a = t.add(0, 0, Z, { hero: H });
     const b = t.add(1, -10, Z, { hero: DUMMY });
     t.aimAt(a, b);
     t.input(a).buttons = Btn.Primary;
     t.step(TICK_RATE);
-    expect(200 - b.health).toBeCloseTo(75, 4);
+    expect(200 - b.health).toBeCloseTo(90, 4);
     expect(a.ammo).toBeCloseTo(80, 4);
 
     const far = new TestWorld();
     const c = far.add(0, 0, Z, { hero: H });
-    const d = far.add(1, -16, Z, { hero: DUMMY });
+    const d = far.add(1, -18, Z, { hero: DUMMY });
     far.aimAt(c, d);
     far.input(c).buttons = Btn.Primary;
     far.step(TICK_RATE * 5 + 2);
@@ -330,7 +331,7 @@ describe('Hexer (Thistle Marrow)', () => {
     expect(c.ammo).toBe(100);
   });
 
-  it('Hum: 35 healing a second for 5 s on the ally under the crosshair within 20 m, else self; 8 s cooldown', () => {
+  it('Hum: 55 healing a second for 5 s on the ally under the crosshair within 20 m, else self; 8 s cooldown', () => {
     const t = new TestWorld();
     const a = t.add(0, 0, Z, { hero: H });
     const ally = t.add(0, -15, Z, { hero: B });
@@ -340,23 +341,24 @@ describe('Hexer (Thistle Marrow)', () => {
     t.tap(a, Btn.Ability1);
     expect(a.cd[0]).toBe(secToTicks(8));
     t.step(secToTicks(1) - 1);
-    expect(ally.health).toBeCloseTo(135, 4);
+    expect(ally.health).toBeCloseTo(155, 4);
     t.step(secToTicks(5));
-    // 175 in all, less at most one tick's worth (the tick it was cast on).
-    expect(ally.health).toBeGreaterThan(275 - 35 / TICK_RATE - 1e-6);
-    expect(ally.health).toBeLessThan(275 + 1e-6);
+    // 275 in all, less at most one tick's worth (the tick it was cast on).
+    expect(ally.health).toBeGreaterThan(375 - 55 / TICK_RATE - 1e-6);
+    expect(ally.health).toBeLessThan(375 + 1e-6);
     expect(hasStatus(ally, 'regen')).toBe(false);
     expect(a.health).toBe(20);
-    expect(a.ult).toBeGreaterThan(174); // healing an ally charges the ultimate
+    expect(a.ult).toBeGreaterThan(274); // healing an ally charges the ultimate
     t.step(secToTicks(3));
     t.aimAt(a, { x: 0, y: 8, z: Z }); // looking at the sky
     t.tap(a, Btn.Ability1);
-    t.step(secToTicks(5));
-    expect(a.health).toBeGreaterThan(195 - 35 / TICK_RATE - 1e-6);
-    expect(a.health).toBeLessThan(195 + 1e-6);
+    t.step(secToTicks(2) - 1);
+    expect(a.health).toBeCloseTo(130, 4);
+    t.step(secToTicks(3));
+    expect(a.health).toBe(200); // the rest of the note fills her up
   });
 
-  it('Discord: a 5 m zone at a ground point within 20 m for 6 s; enemies inside are slowed 30% and take 25% more damage; 12 s cooldown', () => {
+  it('Discord: a 5 m zone at a ground point within 20 m for 6 s; enemies inside are slowed 30% and take 35% more damage; 10 s cooldown', () => {
     const t = new TestWorld();
     const a = t.add(0, 0, Z, { hero: H });
     const victim = t.add(1, -12, Z, { hero: DUMMY });
@@ -365,18 +367,18 @@ describe('Hexer (Thistle Marrow)', () => {
     const shooter = t.add(0, -12, Z - 6, { hero: DUMMY }); // Test Rifle: 20 a shot
     t.aimAt(a, { x: -12, y: 0, z: Z });
     t.tap(a, Btn.Ability2);
-    expect(a.cd[1]).toBe(secToTicks(12));
+    expect(a.cd[1]).toBe(secToTicks(10));
     const zone = t.w.entities[0]!;
     expect(zone).toMatchObject({ kind: 'zone', ttl: secToTicks(6) - 1 });
     expect(Math.hypot(zone.pos.x + 12, zone.pos.z - Z)).toBeLessThan(0.3);
     t.step(30);
     expect(statusMag(victim, 'slow')).toBe(0.3);
-    expect(statusMag(victim, 'vulnerable')).toBe(0.25);
+    expect(statusMag(victim, 'vulnerable')).toBe(0.35);
     expect(edge.statuses).toHaveLength(0);
     expect(ally.statuses).toHaveLength(0);
     t.aimAt(shooter, victim);
     t.tap(shooter, Btn.Primary);
-    expect(200 - victim.health).toBeCloseTo(25, 5);
+    expect(200 - victim.health).toBeCloseTo(27, 5);
     t.input(victim).moveX = 1;
     t.step(1);
     expect(Math.hypot(victim.vel.x, victim.vel.z)).toBeLessThanOrEqual(5.5 * 0.7 + 1e-6);
@@ -400,7 +402,7 @@ describe('Hexer (Thistle Marrow)', () => {
     const near = t.add(0, 8, Z, { hero: DUMMY });
     const far = t.add(0, 12, Z, { hero: DUMMY });
     const enemy = t.add(1, -8, Z, { hero: B });
-    a.ult = 1900;
+    a.ult = 2600;
     t.tap(a, Btn.Ultimate);
     expect(a.ult).toBe(0);
     expect(a.ultActiveTicks).toBe(secToTicks(8));
