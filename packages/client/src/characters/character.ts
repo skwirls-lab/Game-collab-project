@@ -230,10 +230,10 @@ export class CharacterView {
       fL = 0.85;
     } else if (this.stance === 'fists') {
       const jab = this.recoil;
-      aR = [0.75 + jab * 0.7, 0.35, 0.3];
-      fR = 1.9 - jab * 1.5;
-      aL = [0.85, -0.35, -0.3];
-      fL = 1.85;
+      aR = [0.42 + jab * 0.95, 0.3, 0.3];
+      fR = 1.75 - jab * 1.4;
+      aL = [0.55, -0.3, -0.3];
+      fL = 1.7;
     } else {
       aR = [1.2, 0.25, 0.1];
       fR = 0.35;
@@ -254,8 +254,8 @@ export class CharacterView {
 
     // --- Cloth: scarf and cape tails stream behind ----------------------------------------------
     const flutter = Math.sin(t * 9) * 0.1 * this.tailLift + Math.sin(t * 2.1) * 0.04;
-    b.tail.rotation.set(-0.1 - this.tailLift * 0.75 + flutter - pitch * 0.2, Math.sin(t * 5) * 0.12 * this.tailLift - s.right * 0.04, 0);
-    b.tail2.rotation.set(-this.tailLift * 0.45 - flutter * 1.3, Math.sin(t * 6 + 1) * 0.15 * this.tailLift, 0);
+    b.tail.rotation.set(-0.08 - this.tailLift * 0.55 + flutter - pitch * 0.2, Math.sin(t * 5) * 0.12 * this.tailLift - s.right * 0.04, 0);
+    b.tail2.rotation.set(-this.tailLift * 0.2 - flutter * 0.8, Math.sin(t * 6 + 1) * 0.15 * this.tailLift, 0);
     // The floating focus bobs and spins beside the off hand.
     b.offhand.rotation.set(0, t * 2.2 * (this.stance === 'focus' ? 1 : 0), Math.sin(t * 2) * 0.15 * (this.stance === 'focus' ? 1 : 0));
 

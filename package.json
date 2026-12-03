@@ -19,7 +19,8 @@
     "check": "npm run lint && npm run typecheck && npm run test",
     "verify": "npm run check && npm run test:int && npm run test:e2e",
     "format": "prettier --write \"packages/*/src/**/*.{ts,css,html}\" \"*.{js,ts,json}\"",
-    "shots": "tsx packages/client/e2e/shots.ts",
+    "shots": "tsx scripts/shots.ts",
+    "art": "tsx scripts/shots.ts --art",
     "bench": "tsx packages/headless/src/bench.ts",
     "sim:balance": "tsx packages/headless/src/balance.ts"
   },

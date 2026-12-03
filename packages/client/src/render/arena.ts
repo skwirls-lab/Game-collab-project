@@ -103,6 +103,74 @@ const buildSkyline = (seed: number): THREE.Mesh => {
   return mesh;
 };
 
+const loader = new THREE.TextureLoader();
+let artLoading = 0;
+/** How many art slot images are still on their way; screenshots wait for zero. */
+export const artPending = (): number => artLoading;
+const artTexture = (name: string): THREE.Texture => {
+  artLoading++;
+  // A missing file leaves the slot blank rather than failing the scene.
+  const t = loader.load(`/art/${name}.png`, () => artLoading--, undefined, () => artLoading--);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+};
+
+/** How many poster pictures exist in `assets/art/` (poster-1.png and up). */
+export const POSTER_SLOTS = 4;
+
+/** Posters on the big walls and a team emblem painted on each spawn room floor: the arena's art slots. */
+const decorate = (map: MapDef, group: THREE.Group): void => {
+  const frames: THREE.BufferGeometry[] = [];
+  const posterW = 2.2, posterH = 3.3;
+  let n = 0;
+  for (const b of map.boxes) {
+    if (b.tag !== 'wall' || b.blocksTeam !== undefined || b.rotX || b.rotY || b.rotZ || b.s[1] < posterH + 0.8) continue;
+    const alongX = b.s[0] >= b.s[2];
+    const length = alongX ? b.s[0] : b.s[2];
+    if (length < 9) continue;
+    // Hang them on the face that looks toward the middle of the yard.
+    const across = alongX ? b.c[2] : b.c[0];
+    const side = across > 0 ? -1 : 1;
+    const count = Math.min(3, Math.floor(length / 9));
+    for (let i = 0; i < count; i++) {
+      const t = ((i + 0.5) / count - 0.5) * length;
+      const off = (alongX ? b.s[2] : b.s[0]) / 2 + 0.03;
+      const pos = alongX ? new THREE.Vector3(b.c[0] + t, 0, b.c[2] + side * off) : new THREE.Vector3(b.c[0] + side * off, 0, b.c[2] + t);
+      pos.y = b.c[1] - b.s[1] / 2 + 0.7 + posterH / 2;
+      const yaw = alongX ? (side > 0 ? 0 : Math.PI) : side > 0 ? Math.PI / 2 : -Math.PI / 2;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(posterW, posterH), new THREE.MeshBasicMaterial({ map: artTexture(`poster-${(n++ % POSTER_SLOTS) + 1}`), fog: true }));
+      m.position.copy(pos);
+      m.rotation.y = yaw;
+      m.name = 'arena:poster';
+      group.add(m);
+      const frame = new THREE.BoxGeometry(posterW + 0.16, posterH + 0.16, 0.04);
+      frame.rotateY(yaw);
+      frame.translate(pos.x - Math.sin(yaw) * 0.026, pos.y, pos.z - Math.cos(yaw) * 0.026);
+      frames.push(frame);
+    }
+  }
+  if (frames.length) {
+    const f = new THREE.Mesh(mergeGeometries(frames)!, new THREE.MeshBasicMaterial({ color: 0x16182b }));
+    f.name = 'arena:posterFrames';
+    group.add(f);
+  }
+  map.spawnRooms.forEach((room, team) => {
+    const w = room.max.x - room.min.x, d = room.max.z - room.min.z;
+    const size = Math.min(w, d) * 0.7;
+    const cx = (room.min.x + room.max.x) / 2, cz = (room.min.z + room.max.z) / 2;
+    const wash = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ color: team === 0 ? 0x2f6bff : 0xe5352b, transparent: true, opacity: 0.28, depthWrite: false }));
+    const emblem = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: artTexture(team === 0 ? 'emblem-a' : 'emblem-b'), transparent: true, depthWrite: false }));
+    for (const [m, y] of [[wash, 0.02], [emblem, 0.035]] as const) {
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = team === 0 ? 0 : Math.PI;
+      m.position.set(cx, room.min.y + y, cz);
+      m.name = 'arena:spawnArt';
+      group.add(m);
+    }
+  });
+};
+
 /** Build the static arena from map data: one mesh per surface kind, one ink outline, sky and backdrop. */
 export const buildArena = (map: MapDef, opts: { shadows?: boolean } = {}): THREE.Group => {
   const group = new THREE.Group();
@@ -119,6 +187,13 @@ export const buildArena = (map: MapDef, opts: { shadows?: boolean } = {}): THREE
     (byTag.get(b.tag) ?? byTag.set(b.tag, []).get(b.tag)!).push(g);
     // Big ground slabs get no outline: a thick line around the whole floor reads as noise.
     if (!(b.tag === 'floor' && b.s[0] * b.s[2] > 400)) solid.push(g);
+  }
+  // Dressing that is not in the map data: cream coping stones along the top of every wall.
+  for (const b of map.boxes) {
+    if (b.tag !== 'wall' || b.blocksTeam !== undefined || b.rotX || b.rotZ || b.s[1] < 1.5) continue;
+    const cap = boxGeometry({ ...b, c: [b.c[0], b.c[1] + b.s[1] / 2 + 0.09, b.c[2]], s: [b.s[0] + 0.24, 0.18, b.s[2] + 0.24], tag: 'trim' });
+    (byTag.get('trim') ?? byTag.set('trim', []).get('trim')!).push(cap);
+    solid.push(cap);
   }
   for (const [tag, list] of byTag) {
     const look = TAG_LOOKS[tag];
@@ -139,6 +214,7 @@ export const buildArena = (map: MapDef, opts: { shadows?: boolean } = {}): THREE
     m.name = 'arena:door';
     group.add(m);
   }
+  decorate(map, group);
   group.add(buildSky(), buildSkyline(hashCombine(map.boxes.length, map.waypoints.length)));
   // The sea the yard stands in.
   const sea = new THREE.Mesh(new THREE.CircleGeometry(280, 48), toonMaterial({ color: 0x2f8fb5, pattern: 'none' }));
@@ -155,6 +231,8 @@ export const disposeArena = (group: THREE.Group): void => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     m.geometry.dispose();
-    (m.material as THREE.Material).dispose();
+    const mat = m.material as THREE.MeshBasicMaterial;
+    mat.map?.dispose();
+    mat.dispose();
   });
 };
