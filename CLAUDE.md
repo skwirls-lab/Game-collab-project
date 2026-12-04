@@ -1,7 +1,7 @@
 # Hero shooter proof of concept
 
 A 3v3 browser hero shooter: three.js client, authoritative Node server, shared TypeScript simulation.
-Product scope is in `docs/PRD.md`. The build procedure is in `docs/INSTRUCTIONS.md`. Code layout and data flow are in `docs/ARCHITECTURE.md`.
+Product scope is in `docs/PRD.md`. The build procedure is in `docs/INSTRUCTIONS.md`. Code layout and data flow are in `docs/ARCHITECTURE.md`. What was learned building it is in `docs/HANDOVER.md`.
 
 ## Commands
 
@@ -15,6 +15,8 @@ Product scope is in `docs/PRD.md`. The build procedure is in `docs/INSTRUCTIONS.
 | `npm run shots` | Captures review screenshots to `artifacts/shots/` |
 | `npm run bench` | Server tick time and bandwidth |
 | `npm run sim:balance` | Batches of bot matches with balance statistics |
+| `npm run art` | Regenerates the placeholder art in `assets/art/` |
+| `npm run trailer` | Renders the gameplay trailer to `docs/media/` (needs `ffmpeg`, about ten minutes) |
 
 Run one test file with `npx vitest run path/to/file.test.ts`.
 

@@ -1,6 +1,6 @@
 # Architecture
 
-This document is updated as the build proceeds. It describes where each kind of change goes.
+Where each kind of change goes, and how the pieces fit. For why things are the way they are, see `HANDOVER.md`.
 
 ## Packages
 
@@ -56,4 +56,40 @@ Each tick it: works out who it can see (range, field of view, line of sight); pi
 
 ## Client
 
-`client/src/game.ts` owns the frame loop. `core/netClient.ts` is the DOM-free network client that the headless tests also use. `ui/hud.ts` is the hero's own HUD; `ui/matchUi.ts` is everything about the match (lobby, hero select, objective, scoreboard, results). `window.__game` exposes read-only state for browser tests.
+`client/src/game.ts` owns the frame loop: poll input, pump the connection, run the network client (prediction and interpolation), move the camera, update characters, effects and HUD, draw. `core/netClient.ts` is the DOM-free network client that the headless tests also use. `window.__game` exposes read-only state for browser tests.
+
+| Folder | What is in it |
+|---|---|
+| `app/` | Address parameters (`params.ts`) |
+| `core/` | Connection, lag simulator, clock sync, prediction, interpolation. No DOM |
+| `input/` | Keyboard and mouse (`input.ts`), controller (`gamepad.ts`). Both feed one input state; the last device touched sets the on-screen hints |
+| `render/` | Toon shader and ink outlines (`toon.ts`), arena (`arena.ts`), other players (`remotePlayers.ts`), projectiles and barriers (`entities.ts`), control point (`objective.ts`), first-person arms (`viewModel.ts`), tracers, post-processing and quality tiers (`post.ts`) |
+| `characters/` | The skeleton and proportions (`rig.ts`), costume pieces and weapons (`build.ts`), and the animated character (`character.ts`). A hero's look is the `look` block in its data file |
+| `vfx/` | Pooled effects (`effects.ts`) and the table from ability primitive to effect and sound (`hooks.ts`) |
+| `audio/` | A synthesiser (`synth.ts`), the sound library (`sounds.ts`) and the engine that plays it (`engine.ts`). No audio files |
+| `ui/` | HUD (`hud.ts`), lobby, hero select, scoreboard and results (`matchUi.ts`), landing page, settings, controller menu navigation (`padNav.ts`) |
+| `shots/` | Review scenes with no server (`studio.ts`), art-slot pictures (`art.ts`), and the trailer (`trailer.ts`, `trailerMatch.ts`) |
+
+Characters are one skinned mesh plus one outline mesh each, built in code from boxes, cylinders and lathes bound rigidly to one bone apiece, and animated procedurally (no animation files). The outline is an inverted hull whose width is set in view space.
+
+Quality tiers (`QUALITY` in `render/post.ts`): low draws straight to the screen; medium and high add bloom, the halftone and speed-line pass and shadows. Under browser automation at low quality the client draws at half resolution and only every third frame, because software rendering otherwise starves the test server.
+
+## Art slots
+
+Portraits, ability icons, team emblems and posters are PNG files in `assets/art/`, served at `/art/...`. `npm run art` regenerates the placeholders from the game's own renderer. A missing file falls back to a drawn placeholder. See `howto/add-art.md`.
+
+## Connections and restarts
+
+- A player who disconnects mid-match is played by a bot for 30 s and can take the seat back with the token from their welcome message. A second connection with the same token takes the seat over from the first.
+- When the server is told to stop it closes every room with the reason "server restarting", which the client shows as a message with a way back to the menu.
+- Messages from a connection that was rejected (bad code, full room, wrong version) are ignored.
+
+## Tools
+
+| Command | What it does |
+|---|---|
+| `npm run sim:balance` | Batches of bot matches with win rates and confidence intervals. Designs: `mixed`, `split`, `swap`, `trios` |
+| `npm run bench` | Prediction error, server tick time and bandwidth against their budgets |
+| `npm run shots [filter]` | Review screenshots into `artifacts/shots/` |
+| `npm run art` | Regenerates placeholder art into `assets/art/` |
+| `npm run trailer` | Renders `docs/media/trailer.mp4` frame by frame from a recorded bot match (needs `ffmpeg`) |
