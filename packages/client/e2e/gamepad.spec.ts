@@ -131,6 +131,8 @@ test('controller in play: sticks move and look, the trigger fires, hints switch,
   // The mouse was just used for those options: the hints follow it, and follow the pad back.
   await page.waitForFunction(() => (window as any).__game.device === 'kbm');
   await expect(page.getByTestId('hud-cd1')).toContainText('Shift');
+  // Let the last of the mouse activity pass: mouse and pad in the same frame keeps the current device.
+  await frames(page, 2);
   await tap(page, B);
   await expect(page.getByTestId('settings')).toBeHidden();
   expect(await game(page, 'device')).toBe('gamepad');

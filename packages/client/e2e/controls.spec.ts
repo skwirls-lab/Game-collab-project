@@ -85,6 +85,7 @@ test('mouse: lobby buttons take real clicks, and the lobby never grabs the mouse
   await page.waitForFunction(() => (window as any).__game?.state === 'joined');
   await expect(page.getByTestId('lobby-team-0')).toContainText('Ann (you)');
   const click = async (testid: string): Promise<void> => {
+    await expect(page.getByTestId(testid)).toBeVisible();
     const box = (await page.getByTestId(testid).boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   };
