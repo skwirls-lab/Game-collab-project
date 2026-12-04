@@ -355,8 +355,9 @@ describe('practice range', () => {
     cmd(room, a.conn, Cmd.Hero, MEN);
     expect(me.hero).toBe(MEN);
     steps(room, 300);
-    expect(me.ult).toBeCloseTo(750, 0); // 150 a second, against 5 in a match
-    steps(room, 720); // long enough to fill it: 2400 at 150 a second is 16 s in all
+    const cost = env.heroes[MEN]!.ultimate.chargeCost;
+    expect(me.ult).toBeCloseTo(cost / 2, 0); // any ultimate fills in 10 s here, whatever it costs
+    steps(room, 301);
     expect(me.ult).toBe(env.heroes[MEN]!.ultimate.chargeCost);
     const ally = room.world.players.find((p) => p.team === 0 && p.id !== 0)!;
     const max = env.heroes[ally.hero]!.stats.health;

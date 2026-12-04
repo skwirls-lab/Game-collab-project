@@ -215,6 +215,8 @@ export class Game {
       this.net.start(performance.now());
     };
     this.conn.onMessage = (data) => this.net.receive(data, performance.now());
+    // Delayed messages are delivered between frames too, so that a slow frame does not add to the simulated lag.
+    setInterval(() => this.conn.pump(), 4);
     this.conn.onClose = () => {
       this.statusEl.textContent = 'disconnected';
       // A page on its way out closes its socket too; that is not news.
@@ -581,7 +583,9 @@ export class Game {
         } else {
           this.remotes.get(e.victim)?.flinch(Math.min(1, e.amount / 40));
         }
-        const at = { x: e.pos.x, y: e.pos.y + 0.2, z: e.pos.z };
+        // The event's position is where the damage came from; the stars belong on whoever was hit.
+        const hit = viewOf(e.victim)?.pos;
+        const at = hit ? { x: hit.x, y: hit.y + 1.1, z: hit.z } : { x: e.pos.x, y: e.pos.y + 0.2, z: e.pos.z };
         if (e.killed) {
           this.effects.star(at, 0xffffff, 1.1, now, 260);
           this.effects.sparks(at, 0xffc83d, 12, 6, now, 500);

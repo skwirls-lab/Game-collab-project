@@ -9,7 +9,8 @@ import type { InputSource, RewindFn, SimCtx, SimEnv, WorldState } from './world'
 /** Ultimate charge gained per second without doing anything. */
 export const PASSIVE_ULT_PER_SEC = 5;
 /** In the practice range, charge per second. */
-export const RANGE_ULT_PER_SEC = 150;
+/** The practice range fills any ultimate in this long, whatever it costs. */
+export const RANGE_ULT_FILL_SEC = 10;
 
 /**
  * Advance the whole world by one tick. Server-side entry point.
@@ -37,7 +38,7 @@ export const stepWorld = (w: WorldState, env: SimEnv, inputs: InputSource, rewin
     if (charging && p.ultActiveTicks === 0) {
       const cost = ultCostOf(env, p);
       // The practice range charges quickly so ultimates can be tried.
-      if (p.ult < cost) p.ult = Math.min(cost, p.ult + (w.match.mode === 'range' ? RANGE_ULT_PER_SEC : PASSIVE_ULT_PER_SEC) * DT);
+      if (p.ult < cost) p.ult = Math.min(cost, p.ult + (w.match.mode === 'range' ? cost / RANGE_ULT_FILL_SEC : PASSIVE_ULT_PER_SEC) * DT);
     }
   }
   stepMatch(ctx, firstEvent);

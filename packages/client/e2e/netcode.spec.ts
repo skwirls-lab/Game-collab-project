@@ -43,8 +43,9 @@ test('lag simulator: lag=100 shows about 100 ms of ping and prediction stays acc
   await expect(page.getByTestId('net-overlay')).toBeVisible();
   await page.waitForFunction(() => (window as any).__game?.metrics.snapshots > 120);
   await expect.poll(() => page.evaluate(() => (window as any).__game.shownPing), { timeout: 15_000 }).toBeGreaterThan(90);
-  const ping = await page.evaluate(() => (window as any).__game.shownPing as number);
-  expect(ping).toBeLessThan(135);
+  // The figure is the best of recent samples, so on a busy machine it takes a moment to settle.
+  await expect.poll(() => page.evaluate(() => (window as any).__game.shownPing as number), { timeout: 15_000 }).toBeLessThan(135);
+  expect(await page.evaluate(() => (window as any).__game.shownPing as number)).toBeGreaterThan(90);
   const m = await page.evaluate(() => (window as any).__game.metrics);
   expect(m.snaps).toBe(0);
   expect(m.lastError).toBeLessThan(0.1);
