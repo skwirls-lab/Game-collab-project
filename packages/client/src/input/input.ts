@@ -35,6 +35,7 @@ export class Input {
   private mouseButtons = 0;
   /** Buttons pressed since the last sample, so a quick tap between ticks is not lost. */
   private tapped = 0;
+  private tapsSampled = 0;
   enabled = true;
   /** True when the game itself let go of the mouse (a panel opened), as opposed to the player pressing Esc. */
   released = false;
@@ -131,6 +132,9 @@ export class Input {
    * last call, so it is as smooth as the frame rate and no faster on a fast machine.
    */
   pollGamepad(now: number): void {
+    // Taps that the last frame's ticks have seen are over; ones that arrived since are still to come.
+    this.tapped &= ~this.tapsSampled;
+    this.tapsSampled = 0;
     const dt = Math.min(0.1, Math.max(0, (now - this.lastPadAt) / 1000));
     this.lastPadAt = now;
     const pad = firstPad();
@@ -183,7 +187,9 @@ export class Input {
     const k = this.keys;
     let buttons = this.mouseButtons | this.tapped | this.padHeldButtons;
     for (const code in KEY_BUTTONS) if (k.has(code)) buttons |= KEY_BUTTONS[code]!;
-    this.tapped = 0;
+    // A tap stays down for every tick sampled in this frame. After a slow frame the first ticks of the
+    // batch reach the server too late to count, and a press that lived on only one of them would be lost.
+    this.tapsSampled |= this.tapped;
     // Keys and stick add up (and are capped), so either works without a mode switch.
     const moveX = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + this.padMove.moveX;
     const moveZ = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0) + this.padMove.moveZ;

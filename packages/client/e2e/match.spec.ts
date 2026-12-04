@@ -130,9 +130,11 @@ test('a short deathmatch played by bots reaches the results screen and a rematch
   expect([endCues.victory ?? 0, endCues.defeat ?? 0]).toEqual(match.winner === myTeam ? [1, 0] : [0, 1]);
   await expect(page.getByTestId('results')).toHaveAttribute('data-outcome', match.winner === myTeam ? 'victory' : 'defeat');
   await expect(page.getByTestId('scoreboard')).toBeVisible();
-  const roster = await game<{ kills: number; damage: number }[]>(page, 'roster');
-  expect(roster.reduce((n, e) => n + e.kills, 0)).toBeGreaterThanOrEqual(6);
-  expect(roster.reduce((n, e) => n + e.damage, 0)).toBeGreaterThan(1000);
+  // The roster arrives on change and once a second, so the last elimination may be a moment behind the results.
+  const total = (key: 'kills' | 'damage') => async (): Promise<number> =>
+    (await game<{ kills: number; damage: number }[]>(page, 'roster')).reduce((n, e) => n + e[key], 0);
+  await expect.poll(total('kills')).toBeGreaterThanOrEqual(6);
+  await expect.poll(total('damage')).toBeGreaterThan(1000);
 
   // After the results the room returns to hero select, and the autoplay page readies up again.
   await page.waitForFunction(() => (window as any).__game.match.phase === 'countdown', undefined, { timeout: 30_000 });
