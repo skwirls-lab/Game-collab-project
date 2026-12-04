@@ -29,7 +29,7 @@ A 3v3 first-person hero shooter that runs in a browser tab.
 | Interface | Landing page, lobby with room codes, hero select, HUD, scoreboard, results, settings, friendly error messages. Keyboard and mouse, and controller, at the same time |
 | Art slots | Portraits, icons, emblems and posters load from PNG files; placeholders are rendered by the game itself |
 | Tools | Balance simulator, benchmark, screenshot studio, trailer renderer |
-| Tests | 415 unit, 60 integration (netcode, full matches, soak, resilience, fuzz), 25 browser |
+| Tests | 415 unit, 60 integration (netcode, full matches, soak, resilience, fuzz), 25 browser. All green locally and in CI |
 
 ## 3. Acceptance criteria
 
@@ -44,7 +44,7 @@ A 3v3 first-person hero shooter that runs in a browser tab.
 | D7 | New hero from one data file | Met (a test hero in CI; the second trio added no engine code) |
 | D8 | Articulated characters, effects and sound for everything | Met by review of screenshots and the trailer. Nobody has seen it running on a graphics card or heard the sound; see section 7 |
 | D9 | 60 fps at 1080p on integrated graphics | Not measured: the build machine has no graphics card. Proxies are well inside budget (about 100 draw calls and 96,000 triangles mid-fight). Owner check in `PLAYTEST.md` |
-| D10 | CI under 10 minutes | Not met reliably. The browser suite alone takes 5 to 7 minutes on software rendering; see section 7 |
+| D10 | CI under 10 minutes | Just missed: the last full run was green in 10.5 minutes, of which the browser suite is about 6. See sections 6 and 7 |
 | D11 | Under 1 USD a month, budget alerts | Scale-to-zero is configured. The cost and the alert are the owner's to check |
 | D12 | Art slots work | Met (a test swaps an image) |
 
@@ -91,6 +91,7 @@ Balance (medium bots, 480 matches per mode, intervals about ±6 points): every h
 - **Send delta snapshots.** See section 4.
 - **Let players collide, or decide not to on purpose.** Players pass through each other and barriers do not block movement. That kept prediction simple; it will feel wrong in a melee-heavy game.
 - **Tune with people.** Bots are a rough proxy. The support and tank numbers moved a long way to balance bot matches (Mender healing down 30%, Ravager health 400 to 500) and may be wrong for humans.
+- **Run CI browser tests on full Chromium.** Playwright's default headless shell grants a pointer lock but reports no mouse movement under it, so mouse look could not be tested there. The config now sets `channel: 'chromium'`.
 - **Self-host a display font.** The interface asks for Bangers and falls back to Impact; no font file is shipped.
 - **Add aim assist for controllers** if controller players are to compete with mouse players.
 - **Match rules before balance.** Control matches average 2.8 minutes against a 3 to 7 minute target, and ultimates come once or twice a match. Fix match length first (`MATCH_RULES.control.secPerPercent`, about 1.1), then retune ultimate costs.
@@ -98,7 +99,7 @@ Balance (medium bots, 480 matches per mode, intervals about ±6 points): every h
 ## 7. Known issues
 
 - **Never seen on a graphics card, never heard.** All visual checks were screenshots from software rendering; frame rate on real hardware is unmeasured; sound was checked by level meters only. A controller has only been tested through a simulated one.
-- **CI is slow and has been flaky.** Recent runs failed on browser tests that pass locally. The every-third-frame change was made to fix this; check the latest `ci` run before trusting it.
+- **CI is slow and was flaky.** The last run is green (10.5 minutes, against a job limit of 15). Getting there took six rounds: the runner draws about one frame a second at medium quality, which exposed two real input bugs (a key pressed just after a panel closed, or during a slow frame, was lost) and several test races. One run also hung downloading the browser. Expect an occasional red run until CI is split and has more headroom.
 - **Balance** is inside the target band only as point estimates. Mender is probably still ahead of Hexer in Control. Deathmatch may slightly favour the west side (51 to 55%).
 - **Control matches are short** and ultimates rare (see section 6).
 - **A self-cast regeneration is one tick short** (Catch Breath heals 149.2, not 150).
