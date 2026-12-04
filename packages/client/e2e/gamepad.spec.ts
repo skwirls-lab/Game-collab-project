@@ -30,10 +30,11 @@ const setPad = (page: Page, change: { axes?: number[]; buttons?: Record<number, 
   }, change);
 /** Press and release one button, giving the game frames to see each state. */
 const tap = async (page: Page, button: number): Promise<void> => {
+  // Down for two frames, so that one whole frame sees it, and no longer: a hold auto-repeats.
   await setPad(page, { buttons: { [button]: 1 } });
-  await frames(page);
+  await frames(page, 2);
   await setPad(page, { buttons: { [button]: 0 } });
-  await frames(page);
+  await frames(page, 2);
 };
 
 test('controller in play: sticks move and look, the trigger fires, hints switch, and no mouse is needed', async ({ page }) => {

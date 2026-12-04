@@ -109,7 +109,7 @@ export class Game {
     const saved = loadSettings(store, DEFAULT_SETTINGS);
     this.quality = new URLSearchParams(location.search).has('quality') ? params.quality : navigator.webdriver ? 'low' : saved.quality || 'medium';
     this.sparseDraw = navigator.webdriver && this.quality === 'low';
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.quality === 'low', powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.quality === 'low' && !navigator.webdriver, powerPreference: 'high-performance' });
     this.scene.background = new THREE.Color(0x73c7ea);
     this.scene.fog = new THREE.Fog(0x9fd6ee, 70, 260);
     this.camera.rotation.order = 'YXZ';
@@ -397,6 +397,9 @@ export class Game {
 
   private frame(now: number): void {
     requestAnimationFrame((t) => this.frame(t));
+    // Whether the game has the controls is settled before input is read, so that a key pressed in the
+    // instant after a panel closes is not thrown away.
+    this.input.enabled = !(this.matchUi.wantsPointer || this.settings.open || this.netError.open || !!this.landing);
     this.input.pollGamepad(now);
     if (!this.padNote.hidden && now > this.padNoteUntil) this.padNote.hidden = true;
     this.conn.pump();

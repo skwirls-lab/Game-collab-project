@@ -21,6 +21,9 @@ export default defineConfig({
     baseURL: `http://localhost:${CLIENT_PORT}`,
     viewport: { width: 1280, height: 720 },
     trace: 'off',
+    // Full Chromium in its new headless mode, not the cut-down headless shell: the shell grants a pointer
+    // lock but reports no mouse movement under it.
+    channel: executablePath ? undefined : 'chromium',
     launchOptions: {
       executablePath,
       // Software WebGL so the game renders in containers without a GPU.
