@@ -22,8 +22,8 @@ export const longshot: HeroDef = {
     ammo: 5,
     ammoPerShot: 1,
     reloadTime: 2,
-    // 20 damage on a tap, 120 after a full second's hold.
-    charge: { maxTime: 0.8, minMult: 20 / 120 },
+    // 20 damage on a tap, 120 after a full hold of 0.7 s.
+    charge: { maxTime: 0.7, minMult: 20 / 120 },
     primitive: { kind: 'hitscan', rays: 1, spreadDeg: 0, range: 100, critMult: 2, onHit: [{ kind: 'damage', amount: 120 }] },
   },
   ability1: {

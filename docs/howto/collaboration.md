@@ -100,7 +100,7 @@ Give each agent these as standing instructions (they are also in `CLAUDE.md`):
 
 ## Balance changes
 
-Changing a number is the easiest change to make and the hardest to judge. Before a balance pull request, ask the agent to run `npm run sim:balance -- --matches 40` on `main` and on the branch, and paste both tables into the pull request. Change one hero at a time.
+Changing a number is the easiest change to make and the hardest to judge. Before a balance pull request, ask the agent to run `npm run sim:balance -- --matches 200` on `main` and on the branch (about three minutes each), and paste both tables into the pull request. Differences under about 8 points between two runs are noise. Change one hero at a time.
 
 ## Costs and deployment
 

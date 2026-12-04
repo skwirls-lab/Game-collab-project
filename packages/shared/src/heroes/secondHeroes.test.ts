@@ -180,16 +180,16 @@ describe('Longshot (Sable Finch)', () => {
     return 450 - b.health;
   };
 
-  it('Longglass: a hold of up to 0.8 s charges the shot from 20 to 120 damage, with no loss over distance', () => {
-    expect(shoot(1)).toBeCloseTo(20 + 100 / 48, 4);
-    expect(shoot(24)).toBeCloseTo(70, 4);
-    expect(shoot(47)).toBeLessThan(118);
-    expect(shoot(48)).toBeCloseTo(120, 4);
+  it('Longglass: a hold of up to 0.7 s charges the shot from 20 to 120 damage, with no loss over distance', () => {
+    expect(shoot(1)).toBeCloseTo(20 + 100 / 42, 4);
+    expect(shoot(21)).toBeCloseTo(70, 4);
+    expect(shoot(41)).toBeLessThan(118);
+    expect(shoot(42)).toBeCloseTo(120, 4);
     expect(shoot(200)).toBeCloseTo(120, 4); // holding longer adds nothing
   });
 
   it('Longglass: double damage on the head; 5 rounds and a 2 s reload', () => {
-    expect(shoot(48, 1.62 * 1.2)).toBeCloseTo(240, 4);
+    expect(shoot(42, 1.62 * 1.2)).toBeCloseTo(240, 4);
 
     const t = new TestWorld();
     const a = t.add(0, 15, Z, { hero: L });
