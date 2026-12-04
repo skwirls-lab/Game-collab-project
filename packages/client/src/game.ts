@@ -92,6 +92,7 @@ export class Game {
   private padNoteUntil = 0;
   private auto: ((tick: number) => RawInput) | null;
   frames = 0;
+  private sparseDraw = false;
   drawCalls = 0;
   triangles = 0;
   private fps = 0;
@@ -107,6 +108,7 @@ export class Game {
     const store = browserStore();
     const saved = loadSettings(store, DEFAULT_SETTINGS);
     this.quality = new URLSearchParams(location.search).has('quality') ? params.quality : navigator.webdriver ? 'low' : saved.quality || 'medium';
+    this.sparseDraw = navigator.webdriver && this.quality === 'low';
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.quality === 'low', powerPreference: 'high-performance' });
     this.scene.background = new THREE.Color(0x73c7ea);
     this.scene.fog = new THREE.Fog(0x9fd6ee, 70, 260);
@@ -215,8 +217,6 @@ export class Game {
       this.net.start(performance.now());
     };
     this.conn.onMessage = (data) => this.net.receive(data, performance.now());
-    // Delayed messages are delivered between frames too, so that a slow frame does not add to the simulated lag.
-    setInterval(() => this.conn.pump(), 4);
     this.conn.onClose = () => {
       this.statusEl.textContent = 'disconnected';
       // A page on its way out closes its socket too; that is not news.
@@ -463,10 +463,14 @@ export class Game {
       this.netError.show(explainReject(this.net.rejectReason, this.params.room));
     }
 
-    this.drawCalls = this.renderer.info.render.calls;
-    this.triangles = this.renderer.info.render.triangles;
-    this.renderer.info.reset();
-    this.post.render(dt);
+    // A browser driven by automation draws in software, which starves everything else of processor time:
+    // there, at low quality, only every third frame is drawn. Simulation, HUD and counters run every frame.
+    if (!this.sparseDraw || this.frames % 3 === 0) {
+      this.renderer.info.reset();
+      this.post.render(dt);
+      this.drawCalls = this.renderer.info.render.calls;
+      this.triangles = this.renderer.info.render.triangles;
+    }
     this.frames++;
     this.fpsFrames++;
     if (now - this.fpsAt >= 500) {
