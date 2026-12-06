@@ -209,7 +209,8 @@ interface Card {
   rest?: string;
 }
 
-const CSS = `
+/** The comic lettering of the film's captions and titles; the gameplay montage uses the same. */
+export const FILM_CSS = `
 .tr { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; transform-origin: 0 0; overflow: hidden; font: italic 900 40px/1 var(--display); color: #fff; text-transform: uppercase; }
 .tr > div { position: absolute; }
 .tr-cap { padding: 6px 26px 10px; background: var(--dots), var(--yellow); color: var(--ink); border: 5px solid var(--ink); box-shadow: 9px 9px 0 var(--ink); font-size: 58px; letter-spacing: 0.02em; white-space: nowrap; }
@@ -639,7 +640,7 @@ export const runTrailer = (canvas: HTMLCanvasElement): boolean => {
 
   // --- The overlay ------------------------------------------------------------------------------------
   const style = document.createElement('style');
-  style.textContent = CSS;
+  style.textContent = FILM_CSS;
   document.head.append(style);
   const ui = document.getElementById('ui') ?? document.body;
   const root = document.createElement('div');

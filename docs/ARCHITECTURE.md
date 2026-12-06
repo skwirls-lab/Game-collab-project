@@ -110,3 +110,4 @@ Portraits, ability icons, team emblems and posters are PNG files in `assets/art/
 | `npm run shots [filter]` | Review screenshots into `artifacts/shots/` |
 | `npm run art` | Regenerates placeholder art into `assets/art/` |
 | `npm run trailer` | Renders `docs/media/trailer.mp4` frame by frame from a recorded bot match (needs `ffmpeg`) |
+| `npm run montage` | Renders `docs/media/arena-montage.mp4`: the same recorded match seen as a player sees it, through the arena view's own camera and interface (`shots/montage.ts`, cut chosen by `shots/montagePlan.ts`) |

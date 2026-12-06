@@ -180,7 +180,7 @@ export const planMontage = (tape: Tape, m: Moments): Plan => {
       const pick = heroPick(id);
       if (pick) {
         claim(pick.t0, pick.t0 + HERO);
-        list.push({ name: `hero-${heroId}`, kind: 'hero', follow: id, tick0: pick.t0, ticks: HERO, caption: heroCaption(id), sub: heroOf(id).primary.name, notes: notesFor(id, pick.t0, pick.t0 + HERO) });
+        list.push({ name: `hero-${heroId}`, kind: 'hero', follow: id, tick0: pick.t0, ticks: HERO, caption: heroCaption(id), sub: '', notes: notesFor(id, pick.t0, pick.t0 + HERO) });
         see(id, pick.t0 + 20, pick.t0 + HERO - 45);
       }
     }
@@ -210,7 +210,7 @@ export const planMontage = (tape: Tape, m: Moments): Plan => {
       claim(best.tick - LEAD, best.tick + tail);
       heroShots.get(heroId)!.push({
         name: `${slot === 2 ? 'ult' : 'ability'}-${heroId}-${slot}`, kind: 'ability', follow: id, tick0: best.tick - LEAD, ticks: LEAD + tail,
-        caption: heroCaption(id), sub: heroOf(id).primary.name, notes: notesFor(id, best.tick - LEAD, best.tick + tail),
+        caption: heroCaption(id), sub: '', notes: notesFor(id, best.tick - LEAD, best.tick + tail),
       });
       see(id, best.tick - LEAD, best.tick + tail);
     }
@@ -235,7 +235,7 @@ export const planMontage = (tape: Tape, m: Moments): Plan => {
       const v = heroOf(k.victim);
       death = {
         name: `ko-respawn-${v.id}`, kind: 'death', follow: k.victim, tick0: t0, ticks: end - t0,
-        caption: `${v.display.name} · knocked out, then back`, sub: `Uncut: ${sec(back - k.tick)} seconds waiting, ${sec(there - back)} seconds walking back`,
+        caption: `${v.display.name} · knocked out`, sub: `Uncut: ${sec(back - k.tick)} seconds waiting, ${sec(there - back)} seconds walking back`,
         notes: [
           ...notesFor(k.victim, t0, end),
           { tick: back, text: `Slow time: walking back from spawn, ${sec(there - back)} seconds`, sub: '' },
@@ -275,6 +275,6 @@ export const planMontage = (tape: Tape, m: Moments): Plan => {
     if (i === 3 && death) shots.push(death);
   });
   const last = shots[shots.length - 1]!;
-  shots.push({ name: 'end', kind: 'end', follow: last.follow, tick0: Math.min(m.end - 200, last.tick0 + last.ticks), ticks: 120, caption: '', sub: '', notes: [] });
+  shots.push({ name: 'end', kind: 'end', follow: last.follow, tick0: Math.min(m.end - 300, last.tick0 + last.ticks), ticks: 210, caption: '', sub: '', notes: [] });
   return { shots, shown, missing };
 };

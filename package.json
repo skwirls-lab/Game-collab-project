@@ -22,6 +22,7 @@
     "shots": "tsx scripts/shots.ts",
     "art": "tsx scripts/shots.ts --art",
     "trailer": "tsx scripts/trailer.ts",
+    "montage": "tsx scripts/montage.ts",
     "bench": "tsx packages/headless/src/bench.ts",
     "sim:balance": "tsx packages/headless/src/balance.ts"
   },

@@ -17,6 +17,7 @@ Product scope is in `docs/PRD.md`. The build procedure is in `docs/INSTRUCTIONS.
 | `npm run sim:balance` | Batches of bot matches with balance statistics |
 | `npm run art` | Regenerates the placeholder art in `assets/art/` |
 | `npm run trailer` | Renders the gameplay trailer to `docs/media/` (needs `ffmpeg`, about ten minutes) |
+| `npm run montage` | Renders the arena-view gameplay montage to `docs/media/` (needs `ffmpeg`, about fifteen minutes) |
 
 Run one test file with `npx vitest run path/to/file.test.ts`.
 

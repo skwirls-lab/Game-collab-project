@@ -87,8 +87,13 @@ export class Post {
     if (this.comic) this.comic.uniforms.uAspect!.value = w / h;
   }
 
-  render(dt: number): void {
+  /** Let the tint die away by `dt` seconds without drawing (a frame-by-frame capture steps over frames it does not draw). */
+  fade(dt: number): void {
     this.tintAmt = Math.max(0, this.tintAmt - dt * 1.8);
+  }
+
+  render(dt: number): void {
+    this.fade(dt);
     if (this.composer && this.comic) {
       (this.comic.uniforms.uTint!.value as THREE.Vector4).set(this.tintColor.r, this.tintColor.g, this.tintColor.b, Math.min(0.6, this.tintAmt));
       this.comic.uniforms.uSpeed!.value = this.speed;
