@@ -1,6 +1,6 @@
 import {
   Btn, TUNING, beginCountdown, beginHeroSelect, createBot, createEnv, emptyInput, hashCombine, mapForMode, matchViewOf, newPlayerState, newWorld, secToTicks, spawnPlayer, stepWorld, viewOf,
-  HEROES, type Bot, type EntityView, type GameEvent, type InputCmd, type MatchView, type PlayerView, type SimCtx, type SimEnv, type WorldState,
+  HEROES, type Bot, type EntityView, type GameEvent, type InputCmd, type MatchView, type PlayerState, type PlayerView, type SimCtx, type SimEnv, type WorldState,
 } from '@game/shared';
 
 /**
@@ -16,6 +16,11 @@ export interface Tape {
   match: MatchView[];
   events: GameEvent[][];
   ticks: number;
+  /**
+   * Per tick, every player as the simulation holds it: what that player's own client would know of itself
+   * (cooldowns, ammunition, statuses). Only kept when asked for; the montage plays a hero's own view from it.
+   */
+  states?: PlayerState[][];
 }
 
 export const TRAILER_TEAMS: [string[], string[]] = [['bulwark', 'skirmisher', 'mender'], ['ravager', 'longshot', 'hexer']];
@@ -23,7 +28,7 @@ export const TRAILER_TEAMS: [string[], string[]] = [['bulwark', 'skirmisher', 'm
 const v3 = (v: { x: number; y: number; z: number }): { x: number; y: number; z: number } => ({ x: v.x, y: v.y, z: v.z });
 
 /** Play a 3v3 match of hard bots on the control map and keep every tick of it. Deterministic for a seed. */
-export const recordMatch = (seed: number, maxTicks = secToTicks(150), teams = TRAILER_TEAMS): Tape => {
+export const recordMatch = (seed: number, maxTicks = secToTicks(150), teams = TRAILER_TEAMS, keepStates = false): Tape => {
   const env = createEnv(mapForMode('control'), HEROES);
   const w = newWorld('control');
   const ctx: SimCtx = { w, env, rewind: null };
@@ -39,6 +44,7 @@ export const recordMatch = (seed: number, maxTicks = secToTicks(150), teams = TR
   beginHeroSelect(ctx);
   beginCountdown(ctx);
   const tape: Tape = { env, seed, players: [], entities: [], match: [], events: [], ticks: 0 };
+  if (keepStates) tape.states = [];
   while (w.match.phase !== 'results' && tape.ticks < maxTicks) {
     const inputs = w.players.map((p, i) => bots[i]!.think(w, env, p));
     stepWorld(w, env, (id, tick) => ({ ...emptyInput(), ...inputs[id]!, tick, viewTick: tick }));
@@ -60,6 +66,7 @@ const keep = (tape: Tape, w: WorldState): void => {
     const v = viewOf(p, h.ultimate.chargeCost, h.primary.charge ? secToTicks(h.primary.charge.maxTime) : 0);
     return { ...v, pos: v3(v.pos), vel: v3(v.vel) };
   }));
+  tape.states?.push(w.players.map((p) => ({ ...p, pos: v3(p.pos), vel: v3(p.vel), cd: [p.cd[0], p.cd[1]], statuses: p.statuses.map((x) => ({ ...x })) })));
   tape.entities.push(w.entities.map((e) => ({ id: e.id, kind: e.kind, team: e.team, owner: e.owner, hero: e.hero, slot: e.slot, prim: e.prim, pos: v3(e.pos), vel: v3(e.vel), yaw: e.yaw, ttl: e.ttl, hp: e.hp })));
   tape.match.push({ ...matchViewOf(w.match, w.packs), score: [w.match.score[0], w.match.score[1]] });
   tape.events.push(w.events.map((e) => ('pos' in e ? { ...e, pos: v3(e.pos) } : { ...e })));

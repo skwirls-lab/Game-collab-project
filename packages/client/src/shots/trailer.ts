@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 import {
-  Btn, HEROES, SLOT_PRIMARY, TEAMS, TUNING, WORLD, abilityOf,
-  type EntityView, type GameEvent, type MatchView, type PlayerView, type Vec3,
+  Btn, HEROES, TEAMS, TUNING, WORLD,
+  type GameEvent, type MatchView, type PlayerView, type Vec3,
 } from '@game/shared';
 import { Cues } from '../audio/cues';
-import { ultCue } from '../audio/sounds';
 import { artPending, buildArena } from '../render/arena';
 import { EntityViews } from '../render/entities';
 import { ObjectiveView } from '../render/objective';
@@ -14,7 +13,7 @@ import { TOON } from '../render/toon';
 import { Tracers } from '../render/tracers';
 import { ViewModel } from '../render/viewModel';
 import { Effects } from '../vfx/effects';
-import { present, type PresentCtx, type PrimitiveUse } from '../vfx/hooks';
+import { ReplayFx, sampleTape as sample, type TapeView as View } from './replay';
 import { findMoments, recordMatch, recordStage, type StageSpec, type Tape } from './trailerMatch';
 
 /**
@@ -29,7 +28,6 @@ const FPS = 30;
 /** Frames per bar of the 128 BPM music; every cut lands on a bar, a half or a beat. */
 const BAR = 56.25;
 const PREROLL = 90;
-const TEAM_HEX = [0x5ce1ff, 0xff9a3c];
 
 const clamp = (v: number, lo = 0, hi = 1): number => Math.max(lo, Math.min(hi, v));
 const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
@@ -66,7 +64,6 @@ interface Pose {
   /** Look through this player's eyes instead. */
   fp?: number;
 }
-interface View { players: PlayerView[]; entities: EntityView[]; match: MatchView }
 interface Ctx {
   /** Frame within the shot, and the shot's progress 0..1. */
   f: number;
@@ -284,23 +281,6 @@ export const runTrailer = (canvas: HTMLCanvasElement): boolean => {
   const cues = new Cues();
   scene.add(arena, objective.group, remotes.group, tracers.object, effects.group, entityViews.group, viewModel.group);
   TOON.sunDir.value.set(0.45, 0.8, 0.4).normalize();
-
-  const sample = (t: Tape, tick: number): View => {
-    const a = Math.max(0, Math.min(t.ticks - 1, Math.floor(tick))), b = Math.min(t.ticks - 1, a + 1), k = clamp(tick - a);
-    const A = t.players[a]!, B = t.players[b]!;
-    if (k < 1e-4) return { players: A, entities: t.entities[a]!, match: t.match[a]! };
-    const players = A.map((p, i) => {
-      const n = B[i];
-      if (!n || p.alive !== n.alive || Math.hypot(n.pos.x - p.pos.x, n.pos.z - p.pos.z) > 3) return p;
-      return { ...p, pos: { x: lerp(p.pos.x, n.pos.x, k), y: lerp(p.pos.y, n.pos.y, k), z: lerp(p.pos.z, n.pos.z, k) }, yaw: p.yaw + angDiff(p.yaw, n.yaw) * k, pitch: lerp(p.pitch, n.pitch, k) };
-    });
-    const next = new Map(t.entities[b]!.map((e) => [e.id, e]));
-    const entities = t.entities[a]!.map((e) => {
-      const n = next.get(e.id);
-      return n ? { ...e, pos: { x: lerp(e.pos.x, n.pos.x, k), y: lerp(e.pos.y, n.pos.y, k), z: lerp(e.pos.z, n.pos.z, k) } } : e;
-    });
-    return { players, entities, match: t.match[a]! };
-  };
 
   const tickAt = (shot: Pick<Shot, 'tick0' | 'speed'>, f: number): number => {
     let t = shot.tick0;
@@ -749,160 +729,27 @@ export const runTrailer = (canvas: HTMLCanvasElement): boolean => {
   let simTick = 0;
   let lastWhole = 0;
   let fp = -1;
-  let trauma = 0;
   let say: { text: string; cls: string; until: number } | null = null;
   const mem = new Map<string, number>();
   let swing = 0, lift = 0;
-  const lastShot = new Map<number, number>();
   const camPos = V(), camLook = V();
   let view: View = { players: [], entities: [], match: tape.match[0]! };
 
-  const presentCtx = (): PresentCtx => ({ env, effects, tracers, cues, now: fxNow });
-  const bodyOf = (id: number) => (id === fp ? viewModel.character : (remotes.get(id) ?? null));
+  const fx = new ReplayFx({ env, effects, tracers, cues, post, remotes, self: () => fp, selfBody: () => viewModel.character, eye: () => camPos });
 
-  /** As the game shows a shot, an ability or a landing (see Game.presentIntent). */
-  const presentIntent = (kind: 'primary' | 'ability' | 'land', slot: number, p: PlayerView): void => {
-    const hero = env.heroes[p.hero];
-    if (!hero) return;
-    const own = p.id === fp;
-    const ctx = presentCtx();
-    const base: Omit<PrimitiveUse, 'prim'> = { hero, slot, playerId: p.id, team: p.team, pos: p.pos, yaw: p.yaw, pitch: p.pitch, shotSeq: p.shotSeq, own };
-    const body = bodyOf(p.id);
-    if (body && body.dying === 0) {
-      const m = body.muzzle(new THREE.Vector3(), own ? 0.2 : 0.6);
-      base.muzzle = { x: m.x, y: m.y, z: m.z };
+  /** The score banner's announcements, on shots that show it. */
+  const onAnnounce = (shot: Shot, e: GameEvent): void => {
+    if (e.kind !== 'announce' || !shot.hud) return;
+    const team = e.team === 0 || e.team === 1 ? TEAMS[e.team].name : '';
+    if (e.code === 'pointCaptured') {
+      cues.play('point.captured', null, true);
+      say = { text: `${team} took the point!`, cls: `t${e.team}`, until: curF + 40 };
+    } else if (e.code === 'overtime') {
+      cues.play('overtime', null, true);
+      say = { text: 'Overtime!', cls: 'over', until: curF + 36 };
+    } else if (e.code === 'matchEnd') {
+      cues.play('victory', null, true);
     }
-    if (kind === 'primary') {
-      present(ctx, { ...base, prim: hero.primary.primitive });
-      body?.fire(hero.primary.mode === 'auto' ? 0.5 : 1);
-    } else if (kind === 'ability') {
-      const ability = abilityOf(hero, slot);
-      for (const prim of ability.primitives) present(ctx, { ...base, prim });
-      body?.cast(slot);
-      if (slot === 2) {
-        const color = TEAM_HEX[p.team] ?? 0xffffff;
-        effects.pillar(p.pos, color, 1.6, 9, ctx.now, 900);
-        effects.ring(p.pos, color, 5, ctx.now, 700);
-        if (!own) effects.word({ x: p.pos.x, y: p.pos.y + 2.8, z: p.pos.z }, `${ability.name.toUpperCase()}!`, color, 1.1, ctx.now, 1300);
-        cues.play(`ability.${hero.id}.${slot}`, p.pos, own, ultCue(hero.id, false));
-        trauma = Math.max(trauma, 0.5);
-      } else {
-        cues.play(`ability.${hero.id}.${slot}`, p.pos, own);
-      }
-    } else {
-      effects.ring(p.pos, 0xffffff, 2.5, ctx.now);
-      effects.sparks(p.pos, 0xf4ebd6, 10, 5, ctx.now);
-      effects.word({ x: p.pos.x, y: p.pos.y + 1.6, z: p.pos.z }, 'THOOM!', 0xffc83d, 1.2, ctx.now);
-      cues.play('land', p.pos, own);
-      trauma = Math.max(trauma, 0.6);
-    }
-  };
-
-  const nearCamera = (p: Vec3, within: number): number => clamp(1 - camPos.distanceTo(V(p.x, p.y, p.z)) / within);
-
-  /** As the game reacts to a server event (see Game.onGameEvent), seen by a spectator. */
-  const onEvent = (e: GameEvent, players: PlayerView[], before: PlayerView[], shot: Shot): void => {
-    const now = fxNow;
-    switch (e.kind) {
-      case 'cast':
-      case 'land': {
-        const v = players[e.player];
-        if (v) presentIntent(e.kind === 'cast' ? 'ability' : 'land', e.slot, v);
-        break;
-      }
-      case 'explode': {
-        const color = TEAM_HEX[e.team] ?? 0xffffff;
-        effects.burst(e.pos, color, 1.6, now, 320);
-        effects.star(e.pos, 0xffc83d, 1.5, now, 240);
-        effects.sparks(e.pos, color, 10, 6, now);
-        effects.word({ x: e.pos.x, y: e.pos.y + 0.9, z: e.pos.z }, 'BOOM!', 0xffc83d, 1.25, now);
-        cues.play('explode', e.pos);
-        trauma = Math.max(trauma, 0.7 * nearCamera(e.pos, 16));
-        break;
-      }
-      case 'hit': {
-        const mine = e.attacker === fp;
-        if (mine) cues.play(e.killed ? 'hit.kill' : e.crit ? 'hit.crit' : 'hit', null, true);
-        const victim = before[e.victim] ?? players[e.victim];
-        // The event carries where the damage came from; a spectator wants the mark on whoever was hit.
-        const at = victim ? { x: victim.pos.x, y: victim.pos.y + 1.1, z: victim.pos.z } : e.pos;
-        if (e.victim === fp) {
-          cues.play('hurt', null, true);
-          post.tint(0xff2a2a, Math.min(0.55, 0.15 + e.amount / 120));
-        } else {
-          remotes.get(e.victim)?.flinch(Math.min(1, e.amount / 40));
-        }
-        if (e.killed) {
-          effects.star(at, 0xffffff, 1.1, now, 260);
-          effects.sparks(at, 0xffc83d, 12, 6, now, 500);
-          effects.word({ x: at.x, y: at.y + 0.8, z: at.z }, 'KO!', 0xff3d6e, 1.3, now, 900);
-          if (!mine) cues.play('hit.kill', at);
-          trauma = Math.max(trauma, 0.5 * nearCamera(at, 14));
-        } else if (e.crit) {
-          effects.star(at, 0xffe14d, 0.5, now, 160);
-          if (mine) effects.word({ x: at.x, y: at.y + 0.5, z: at.z }, 'CRACK!', 0xffe14d, 0.6, now, 480);
-        } else if (mine || e.amount >= 20) {
-          effects.star(at, 0xfff2b0, 0.28, now, 110);
-        }
-        break;
-      }
-      case 'heal':
-        if (e.target === fp && e.amount >= 1) post.tint(0x4dffb0, 0.16);
-        break;
-      case 'respawn': {
-        const v = players[e.player];
-        if (v) effects.pillar(v.pos, TEAM_HEX[v.team] ?? 0xffffff, 0.9, 5, now, 700);
-        cues.play('respawn', v?.pos ?? null, e.player === fp);
-        break;
-      }
-      case 'pickup': {
-        const at = map.healthPacks[e.pack];
-        if (at) {
-          effects.ring(at, 0x7fe3c0, 1.6, now);
-          effects.sparks({ x: at.x, y: at.y + 0.9, z: at.z }, 0x7fe3c0, 8, 3, now);
-        }
-        cues.play('pickup', at ?? null, e.player === fp);
-        break;
-      }
-      case 'barrierHit':
-        effects.star(e.pos, 0xffffff, e.broke ? 1.6 : 0.3, now, e.broke ? 320 : 110);
-        if (e.broke) {
-          effects.sparks(e.pos, 0xffffff, 14, 6, now, 500);
-          effects.word({ x: e.pos.x, y: e.pos.y + 1, z: e.pos.z }, 'CRASH!', 0x5ce1ff, 1.2, now);
-          cues.play('shield.block', e.pos);
-        }
-        break;
-      case 'announce': {
-        if (!shot.hud) break;
-        const team = e.team === 0 || e.team === 1 ? TEAMS[e.team].name : '';
-        if (e.code === 'pointCaptured') {
-          cues.play('point.captured', null, true);
-          say = { text: `${team} took the point!`, cls: `t${e.team}`, until: curF + 40 };
-        } else if (e.code === 'overtime') {
-          cues.play('overtime', null, true);
-          say = { text: 'Overtime!', cls: 'over', until: curF + 36 };
-        } else if (e.code === 'matchEnd') {
-          cues.play('victory', null, true);
-        }
-        break;
-      }
-      default:
-        break;
-    }
-  };
-
-  /** Everything that happened on one tick of the tape. */
-  const playTick = (shot: Shot, k: number): void => {
-    const t = shot.tape;
-    if (k < 0 || k >= t.ticks) return;
-    const players = t.players[k]!;
-    for (const v of players) {
-      const last = lastShot.get(v.id);
-      lastShot.set(v.id, v.shotSeq);
-      if (last === undefined || last === v.shotSeq || !v.alive) continue;
-      presentIntent('primary', SLOT_PRIMARY, v);
-    }
-    for (const e of t.events[k]!) onEvent(e, players, t.players[Math.max(0, k - 1)]!, shot);
   };
 
   const P = (id: number): PlayerView => view.players[id] ?? view.players[0]!;
@@ -914,10 +761,12 @@ export const runTrailer = (canvas: HTMLCanvasElement): boolean => {
     for (let k = lastWhole + 1; k <= Math.floor(tick + 1e-6); k++) {
       cueTime = (shot.from + f - 1 + (tick > prev ? (k - prev) / (tick - prev) : 1)) / FPS;
       fxNow = fxOf(k);
-      playTick(shot, k);
+      fx.now = fxNow;
+      fx.playTick(shot.tape, k, (e) => onAnnounce(shot, e));
       lastWhole = k;
     }
     fxNow = fxOf(tick);
+    fx.now = fxNow;
     simTick = tick;
     view = sample(shot.tape, tick);
     if (shot.match) view = { ...view, match: { ...view.match, ...shot.match } };
@@ -972,15 +821,15 @@ export const runTrailer = (canvas: HTMLCanvasElement): boolean => {
       camLook.lerp(pose.look, k);
       camera.position.copy(camPos);
       // A knock to the camera for the big hits.
-      if (trauma > 0.01) {
-        const s = trauma * trauma * 0.22, ph = (shot.from + f) * 2.1;
+      if (fx.trauma > 0.01) {
+        const s = fx.trauma * fx.trauma * 0.22, ph = (shot.from + f) * 2.1;
         camera.position.add(V(Math.sin(ph * 3.3) * s, Math.sin(ph * 4.1 + 1) * s, Math.sin(ph * 2.7 + 2) * s));
       }
       camera.lookAt(camLook);
       if (pose.roll) camera.rotateZ(pose.roll);
       post.speed = shot.lines?.(f) ?? 0;
     }
-    trauma *= 0.82;
+    fx.trauma *= 0.82;
     if (Math.abs(camera.fov - pose.fov) > 0.01) {
       camera.fov = pose.fov;
       camera.updateProjectionMatrix();
@@ -994,9 +843,8 @@ export const runTrailer = (canvas: HTMLCanvasElement): boolean => {
     cur = shot;
     curF = -1;
     mem.clear();
-    lastShot.clear();
     say = null;
-    trauma = 0;
+    fx.trauma = 0;
     post.speed = 0;
     fp = -1;
     const found = findSwing(shot);
@@ -1012,7 +860,7 @@ export const runTrailer = (canvas: HTMLCanvasElement): boolean => {
     fxOrigin = fxNow + 30000 - (start * 1000) / 60;
     simTick = start;
     lastWhole = start - 1;
-    for (const v of shot.tape.players[start]!) lastShot.set(v.id, v.shotSeq);
+    fx.prime(shot.tape.players[start]!);
     // The camera sits at its opening position while the tape runs up.
     const hold: Shot = { ...shot, cam: () => probe };
     for (let t = start; t < shot.tick0; t += 2) advance(hold, t, 0);
