@@ -48,15 +48,15 @@ test('arena view: the camera looks down on the hero, who is drawn; the cursor st
   expect(await game(page, 'view')).toBe('arena');
   await expect(page.locator('#ui')).toHaveAttribute('data-view', 'arena');
 
-  // Up and out from the hero, on a fixed heading toward -Z, pitched down about 55 degrees.
+  // Up and out from the hero, on a fixed heading toward -Z, pitched down about 46 degrees.
   const pos = await game<P3>(page, 'pos');
   const cam = await game<P3 & { pitch: number; yaw: number; fov: number }>(page, 'camera');
-  expect(cam.y).toBeGreaterThan(pos.y + 9);
+  expect(cam.y).toBeGreaterThan(pos.y + 6);
   expect(cam.z).toBeGreaterThan(pos.z + 6);
   expect(Math.abs(cam.x - pos.x)).toBeLessThan(2);
   expect(cam.yaw).toBe(0);
-  expect((-cam.pitch * 180) / Math.PI).toBeGreaterThan(45);
-  expect((-cam.pitch * 180) / Math.PI).toBeLessThan(65);
+  expect((-cam.pitch * 180) / Math.PI).toBeGreaterThan(40);
+  expect((-cam.pitch * 180) / Math.PI).toBeLessThan(52);
   expect(cam.fov).toBeLessThanOrEqual(40);
 
   // The player's own hero is drawn where it stands, near the middle of the screen.

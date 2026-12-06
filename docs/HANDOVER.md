@@ -194,7 +194,7 @@ A design test added after the proof of concept was finished: the same game seen 
 
 ### What changed
 
-- A fixed camera: 55 degrees down, 15.5 m from the hero, 36 degree field of view, always facing the same way. It follows the hero and leans up to 0.9 m toward the cursor. The numbers are `ARENA_CAM` in `render/arenaCamera.ts`.
+- A fixed camera: 46 degrees down, 11 m from the hero (first tried at 55 degrees and 15.5 m, which the owner found too far and too steep), 36 degree field of view, always facing the same way. It follows the hero and leans up to 0.9 m toward the cursor. The numbers are `ARENA_CAM` in `render/arenaCamera.ts`.
 - You see your own hero, fully animated, instead of first-person arms.
 - Aiming is a visible cursor. The hero turns to face it and the shot passes at chest height over the spot. A cursor on or near an enemy locks to their chest. Supports can lock to allies.
 - W A S D moves relative to the screen, not to the way the hero faces.

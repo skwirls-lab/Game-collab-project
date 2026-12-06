@@ -9,9 +9,9 @@ export const ARENA_CAM = {
   /** World heading: 0 looks toward -Z, so up the screen is -Z and right is +X. */
   yaw: 0,
   /** How far below the horizon the camera looks (degrees). */
-  pitchDeg: 55,
+  pitchDeg: 46,
   /** Distance from the point it looks at (m). */
-  distance: 15.5,
+  distance: 11,
   /** Vertical field of view (degrees). Narrow, so the picture is flat and heroes keep their shape. */
   fovDeg: 36,
   /** It looks at a point this far above the hero's feet (m). */
