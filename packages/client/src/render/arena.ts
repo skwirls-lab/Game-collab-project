@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boxQuaternion, hashCombine, type BoxDef, type MapDef, type MaterialTag } from '@game/shared';
+import { arenaViewBoxes } from './arenaTrim';
+import { applyCutout } from './cutout';
 import { addHullNormals, glowMaterial, hullMaterial, toonMaterial, type SurfacePattern } from './toon';
 
 interface TagLook { color: number; pattern: SurfacePattern; scale: number }
@@ -120,11 +122,12 @@ const artTexture = (name: string): THREE.Texture => {
 export const POSTER_SLOTS = 4;
 
 /** Posters on the big walls and a team emblem painted on each spawn room floor: the arena's art slots. */
-const decorate = (map: MapDef, group: THREE.Group): void => {
+const decorate = (map: MapDef, boxes: readonly BoxDef[], group: THREE.Group, arenaView: boolean): void => {
+  const basic = (o: THREE.MeshBasicMaterialParameters): THREE.MeshBasicMaterial => (arenaView ? applyCutout(new THREE.MeshBasicMaterial(o)) : new THREE.MeshBasicMaterial(o));
   const frames: THREE.BufferGeometry[] = [];
   const posterW = 2.2, posterH = 3.3;
   let n = 0;
-  for (const b of map.boxes) {
+  for (const b of boxes) {
     if (b.tag !== 'wall' || b.blocksTeam !== undefined || b.rotX || b.rotY || b.rotZ || b.s[1] < posterH + 0.8) continue;
     const alongX = b.s[0] >= b.s[2];
     const length = alongX ? b.s[0] : b.s[2];
@@ -139,7 +142,9 @@ const decorate = (map: MapDef, group: THREE.Group): void => {
       const pos = alongX ? new THREE.Vector3(b.c[0] + t, 0, b.c[2] + side * off) : new THREE.Vector3(b.c[0] + side * off, 0, b.c[2] + t);
       pos.y = b.c[1] - b.s[1] / 2 + 0.7 + posterH / 2;
       const yaw = alongX ? (side > 0 ? 0 : Math.PI) : side > 0 ? Math.PI / 2 : -Math.PI / 2;
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(posterW, posterH), new THREE.MeshBasicMaterial({ map: artTexture(`poster-${(n++ % POSTER_SLOTS) + 1}`), fog: true }));
+      // The arena camera never sees a poster that faces away from it.
+      if (arenaView && yaw === Math.PI) continue;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(posterW, posterH), basic({ map: artTexture(`poster-${(n++ % POSTER_SLOTS) + 1}`), fog: true }));
       m.position.copy(pos);
       m.rotation.y = yaw;
       m.name = 'arena:poster';
@@ -151,7 +156,7 @@ const decorate = (map: MapDef, group: THREE.Group): void => {
     }
   }
   if (frames.length) {
-    const f = new THREE.Mesh(mergeGeometries(frames)!, new THREE.MeshBasicMaterial({ color: 0x16182b }));
+    const f = new THREE.Mesh(mergeGeometries(frames)!, basic({ color: 0x16182b }));
     f.name = 'arena:posterFrames';
     group.add(f);
   }
@@ -171,14 +176,20 @@ const decorate = (map: MapDef, group: THREE.Group): void => {
   });
 };
 
-/** Build the static arena from map data: one mesh per surface kind, one ink outline, sky and backdrop. */
-export const buildArena = (map: MapDef, opts: { shadows?: boolean } = {}): THREE.Group => {
+/**
+ * Build the static arena from map data: one mesh per surface kind, one ink outline, sky and backdrop.
+ * `arenaView` builds it for the angled top-down camera: overhead scenery is left out (`arenaTrim.ts`)
+ * and every surface can be cut away around the hero (`cutout.ts`).
+ */
+export const buildArena = (map: MapDef, opts: { shadows?: boolean; arenaView?: boolean } = {}): THREE.Group => {
   const group = new THREE.Group();
   group.name = 'arena';
+  const cutout = !!opts.arenaView;
+  const boxes = cutout ? arenaViewBoxes(map) : map.boxes;
   const byTag = new Map<MaterialTag, THREE.BufferGeometry[]>();
   const solid: THREE.BufferGeometry[] = [];
   const doors: { g: THREE.BufferGeometry; team: number }[] = [];
-  for (const b of map.boxes) {
+  for (const b of boxes) {
     const g = boxGeometry(b);
     if (b.blocksTeam !== undefined) {
       doors.push({ g, team: b.blocksTeam });
@@ -189,7 +200,7 @@ export const buildArena = (map: MapDef, opts: { shadows?: boolean } = {}): THREE
     if (!(b.tag === 'floor' && b.s[0] * b.s[2] > 400)) solid.push(g);
   }
   // Dressing that is not in the map data: cream coping stones along the top of every wall.
-  for (const b of map.boxes) {
+  for (const b of boxes) {
     if (b.tag !== 'wall' || b.blocksTeam !== undefined || b.rotX || b.rotZ || b.s[1] < 1.5) continue;
     const cap = boxGeometry({ ...b, c: [b.c[0], b.c[1] + b.s[1] / 2 + 0.09, b.c[2]], s: [b.s[0] + 0.24, 0.18, b.s[2] + 0.24], tag: 'trim' });
     (byTag.get('trim') ?? byTag.set('trim', []).get('trim')!).push(cap);
@@ -197,14 +208,14 @@ export const buildArena = (map: MapDef, opts: { shadows?: boolean } = {}): THREE
   }
   for (const [tag, list] of byTag) {
     const look = TAG_LOOKS[tag];
-    const mesh = new THREE.Mesh(mergeGeometries(list)!, toonMaterial({ color: look.color, pattern: look.pattern, patternScale: look.scale }));
+    const mesh = new THREE.Mesh(mergeGeometries(list)!, toonMaterial({ color: look.color, pattern: look.pattern, patternScale: look.scale, cutout }));
     mesh.name = `arena:${tag}`;
     mesh.receiveShadow = !!opts.shadows;
     mesh.castShadow = !!opts.shadows && tag !== 'floor';
     group.add(mesh);
   }
   if (solid.length) {
-    const hull = new THREE.Mesh(addHullNormals(mergeGeometries(solid.map((g) => g.clone()))!), hullMaterial(0x16182b, 0.045, true));
+    const hull = new THREE.Mesh(addHullNormals(mergeGeometries(solid.map((g) => g.clone()))!), hullMaterial(0x16182b, 0.045, true, cutout));
     hull.name = 'arena:ink';
     group.add(hull);
   }
@@ -214,8 +225,10 @@ export const buildArena = (map: MapDef, opts: { shadows?: boolean } = {}): THREE
     m.name = 'arena:door';
     group.add(m);
   }
-  decorate(map, group);
-  group.add(buildSky(), buildSkyline(hashCombine(map.boxes.length, map.waypoints.length)));
+  decorate(map, boxes, group, cutout);
+  // The arena camera looks down at the yard and never reaches the horizon: no skyline to draw.
+  group.add(buildSky());
+  if (!cutout) group.add(buildSkyline(hashCombine(map.boxes.length, map.waypoints.length)));
   // The sea the yard stands in.
   const sea = new THREE.Mesh(new THREE.CircleGeometry(280, 48), toonMaterial({ color: 0x2f8fb5, pattern: 'none' }));
   sea.rotation.x = -Math.PI / 2;

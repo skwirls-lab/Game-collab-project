@@ -19,13 +19,21 @@ export interface Params {
   determinism: boolean;
   /** Show the landing screen instead of joining: true unless the address already says where to go. */
   landing: boolean;
+  /** `arena`: angled top-down camera with a mouse cursor. `fp`: first person. */
+  view: 'arena' | 'fp';
+  /** Review screenshots only (arena view): draw the hero and camera at this spot instead of where the hero is. */
+  at: { x: number; y: number; z: number } | null;
 }
 
 /** Any of these in the address means "go straight in" (`play` is what the landing screen's Play button sets). */
 const DIRECT_KEYS = ['room', 'autoplay', 'range', 'shot', 'mode', 'play'] as const;
 
-/** Parse the page's query string into game options (see INSTRUCTIONS 5.11). */
-export const parseParams = (search: string): Params => {
+/**
+ * Parse the page's query string into game options (see INSTRUCTIONS 5.11).
+ * `automated` is true in a browser driven by automation: there the view stays first person unless
+ * the address asks for the arena view, so the browser tests written for first person keep testing it.
+ */
+export const parseParams = (search: string, automated = false): Params => {
   const q = new URLSearchParams(search);
   const num = (k: string): number => {
     const v = Number(q.get(k));
@@ -33,6 +41,8 @@ export const parseParams = (search: string): Params => {
   };
   const quality = q.get('quality');
   const team = q.get('team');
+  const view = q.get('view');
+  const at = (q.get('at') ?? '').split(',').map(Number);
   return {
     room: (q.get('room') ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4),
     name: (q.get('name') ?? '').slice(0, 16),
@@ -51,5 +61,7 @@ export const parseParams = (search: string): Params => {
     shot: q.get('shot') ?? '',
     determinism: q.get('determinism') === '1',
     landing: !DIRECT_KEYS.some((k) => (q.get(k) ?? '') !== ''),
+    view: view === 'arena' || view === 'fp' ? view : automated ? 'fp' : 'arena',
+    at: at.length === 3 && at.every(Number.isFinite) ? { x: at[0]!, y: at[1]!, z: at[2]! } : null,
   };
 };

@@ -55,6 +55,8 @@ export class CharacterView {
   readonly hull: THREE.SkinnedMesh;
   private readonly body: THREE.ShaderMaterial;
   private readonly ink: THREE.ShaderMaterial;
+  /** Arena view: a flat silhouette drawn only where scenery hides the character, so nobody is lost behind a wall. */
+  private readonly ghost: THREE.SkinnedMesh | null = null;
   private readonly stance: Stance;
   private readonly p: Proportions;
   private readonly rest = new Map<BoneName, THREE.Vector3>();
@@ -84,6 +86,7 @@ export class CharacterView {
     readonly hero: HeroDef,
     team: number,
     readonly firstPerson = false,
+    ghost = false,
   ) {
     const built = builtFor(hero, firstPerson);
     this.p = built.proportions;
@@ -102,10 +105,24 @@ export class CharacterView {
       m.bind(this.rig.skeleton, new THREE.Matrix4());
       m.frustumCulled = false;
     }
+    if (ghost) {
+      // Drawn after the arena and before the character itself, and only where something is nearer the camera.
+      this.ghost = new THREE.SkinnedMesh(built.geometry, new THREE.MeshBasicMaterial({ color: 0xffffff, depthFunc: THREE.GreaterDepth, depthWrite: false, fog: false }));
+      this.ghost.bind(this.rig.skeleton, new THREE.Matrix4());
+      this.ghost.frustumCulled = false;
+      this.ghost.renderOrder = 1;
+      this.mesh.renderOrder = this.hull.renderOrder = 2;
+    }
     this.mesh.castShadow = true;
     this.size = firstPerson ? 1 : hero.stats.hitboxScale * hero.display.look.height;
     this.group.scale.setScalar(this.size);
     this.group.add(this.mesh, this.hull);
+    if (this.ghost) this.group.add(this.ghost);
+  }
+
+  /** Colour of the silhouette shown through scenery (arena view). */
+  setGhostColor(color: number): void {
+    (this.ghost?.material as THREE.MeshBasicMaterial | undefined)?.color.setHex(color);
   }
 
   setTeam(team: number): void {
@@ -273,11 +290,13 @@ export class CharacterView {
     this.body.uniforms.uDissolve!.value = dissolve * 1.05;
     this.ink.uniforms.uDissolve!.value = dissolve * 1.05;
     this.group.visible = dead < 1;
+    if (this.ghost) this.ghost.visible = dead < 0.5;
   }
 
   dispose(): void {
     this.body.dispose();
     this.ink.dispose();
+    (this.ghost?.material as THREE.Material | undefined)?.dispose();
     this.rig.skeleton.dispose();
   }
 }

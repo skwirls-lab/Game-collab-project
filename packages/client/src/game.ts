@@ -4,6 +4,7 @@ import {
   type GameEvent, type Intent, type MapDef, type ModeId, type PlayerState, type SimEnv, type SnapshotMsg, type Vec3,
 } from '@game/shared';
 import { Cues } from './audio/cues';
+import { ArenaView } from './arenaView';
 import { CharacterView } from './characters/character';
 import { AudioEngine } from './audio/engine';
 import { ultCue } from './audio/sounds';
@@ -64,6 +65,8 @@ export class Game {
   readonly overlay: NetOverlay;
   private readonly remotes: RemotePlayers;
   private readonly viewModel = new ViewModel();
+  /** The angled top-down view, when the page runs in it (`?view=arena`); null in first person. */
+  readonly arenaView: ArenaView | null = null;
   readonly post: Post;
   readonly audio: AudioEngine;
   readonly quality: Quality;
@@ -127,10 +130,14 @@ export class Game {
     // Start with the map the requested mode is played on; the Welcome message has the final say.
     const map = mapForMode((params.mode || 'control') as ModeId);
     this.env = createEnv(map);
-    this.arena = buildArena(map);
+    const arenaMode = params.view === 'arena';
+    this.arena = buildArena(map, { arenaView: arenaMode });
     this.objective = new ObjectiveView(map);
     this.entityViews = new EntityViews(this.env.heroes);
     this.remotes = new RemotePlayers(this.env.heroes);
+    // In the arena view the bars over characters are drawn by the interface, for everyone alike.
+    this.remotes.showBars = !arenaMode;
+    this.remotes.ghosts = arenaMode;
     this.scene.add(this.viewModel.group);
     this.scene.add(this.arena, this.objective.group, this.remotes.group, this.tracers.object, this.effects.group, this.entityViews.group);
 
@@ -159,8 +166,13 @@ export class Game {
     this.padNote.hidden = true;
     ui.append(this.statusEl, this.hintEl, this.padNote);
     ui.dataset.device = 'kbm';
+    ui.dataset.view = params.view;
     this.padNav = new PadNav(ui);
     this.hud = new Hud(ui);
+    this.hud.screenRelative = arenaMode;
+    if (arenaMode) {
+      this.arenaView = new ArenaView({ scene: this.scene, camera: this.camera, renderer: this.renderer, canvas, ui, input: this.input, env: () => this.env, nameOf: (id) => this.matchUi.nameOf(id) });
+    }
     wireUiSounds(ui, (cue) => this.cues.play(cue, null, true));
 
     const url = resolveServerUrl(import.meta.env.VITE_SERVER_URL as string | undefined, location.host, location.protocol);
@@ -193,7 +205,7 @@ export class Game {
       hero: params.hero,
       mode: params.mode,
       send: (data) => this.conn.send(data),
-      sampleInput: (tick) => (this.auto ? this.auto(tick) : this.input.sample()),
+      sampleInput: (tick) => (this.auto ? this.auto(tick) : this.arenaView ? this.arenaView.sample(this.input.sample(), this.net.predicted) : this.input.sample()),
     });
     this.net.onIntent = (it, p) => this.presentIntent(it, p, true);
     this.net.onEvent = (e) => this.onGameEvent(e);
@@ -230,6 +242,7 @@ export class Game {
       store,
       initial: saved,
       activeQuality: this.quality,
+      view: params.view,
       apply: (s) => this.applySettings(s),
       reloadWithQuality: (q) => this.navigate({ quality: q }),
     });
@@ -239,6 +252,7 @@ export class Game {
       this.statusEl.hidden = true;
       this.landing = new Landing(ui, {
         initialName: params.name || this.savedName(store),
+        view: params.view,
         choose: (c) => this.leaveLanding(c, store),
         openSettings: () => this.settings.show(),
       });
@@ -294,7 +308,7 @@ export class Game {
 
     window.addEventListener('resize', () => this.resize());
     this.resize();
-    this.exposeDebugApi();
+    this.exposeDebugApi(canvas);
     requestAnimationFrame((t) => this.frame(t));
   }
 
@@ -308,8 +322,11 @@ export class Game {
 
   private applySettings(s: Settings): void {
     this.input.sensitivity = BASE_SENSITIVITY * s.sensitivity;
-    this.camera.fov = s.fov;
-    this.camera.updateProjectionMatrix();
+    // The arena camera has its own fixed lens.
+    if (!this.arenaView) {
+      this.camera.fov = s.fov;
+      this.camera.updateProjectionMatrix();
+    }
     this.audio.setVolume(s.volume);
     this.input.padSensitivity = s.padSensitivity;
     this.input.padInvertY = s.invertY;
@@ -356,7 +373,7 @@ export class Game {
     this.env = createEnv(map);
     this.remotes.setHeroes(this.env.heroes);
     this.entityViews.setHeroes(this.env.heroes);
-    this.arena = buildArena(map);
+    this.arena = buildArena(map, { arenaView: !!this.arenaView });
     this.objective = new ObjectiveView(map);
     this.scene.add(this.arena, this.objective.group);
     this.net.setEnv(this.env);
@@ -393,6 +410,7 @@ export class Game {
     this.post.setSize(window.innerWidth, window.innerHeight);
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
+    this.arenaView?.resize(window.innerWidth, window.innerHeight);
   }
 
   private frame(now: number): void {
@@ -403,13 +421,26 @@ export class Game {
     this.input.pollGamepad(now);
     if (!this.padNote.hidden && now > this.padNoteUntil) this.padNote.hidden = true;
     this.conn.pump();
+    // The arena view turns the cursor into an aim before the simulation samples input for this frame.
+    if (this.arenaView && !this.auto) this.arenaView.aim(this.net.predicted, this.net.remotePlayers(now));
     this.net.update(now);
 
     const match = this.net.match;
     const benched = !!match && (match.phase === 'lobby' || match.phase === 'heroSelect');
     this.autoCommands(now);
-    const pos = benched ? null : this.net.localRenderPos(now);
-    if (pos) {
+    const others = this.net.remotePlayers(now);
+    // `?at=` (review screenshots, arena view) stands the hero somewhere it is not.
+    const pos = benched ? null : this.arenaView && this.params.at && this.net.predicted ? { ...this.params.at } : this.net.localRenderPos(now);
+    const dt = Math.min(0.1, Math.max(0.001, (now - this.lastFrameAt) / 1000));
+    this.lastFrameAt = now;
+    const self = benched ? null : this.net.predicted;
+    if (this.arenaView) {
+      const facing = this.auto ? { yaw: self?.yaw ?? 0, pitch: self?.pitch ?? 0 } : { yaw: this.input.yaw, pitch: this.input.pitch };
+      this.arenaView.update(now, dt, self, pos, facing, others, !!this.auto, this.input.wantsMouse);
+    }
+    if (pos && this.arenaView) {
+      // The camera was placed by the arena view.
+    } else if (pos) {
       this.camera.position.set(pos.x, pos.y + TUNING.eyeHeight, pos.z);
       // Look direction follows the mouse every frame, not only on simulation ticks.
       const yaw = this.auto ? (this.net.predicted?.yaw ?? 0) : this.input.yaw;
@@ -422,17 +453,16 @@ export class Game {
       this.camera.position.set(c.x + Math.sin(a) * 30, 22, c.z + Math.cos(a) * 30);
       this.camera.lookAt(c.x, c.y, c.z);
     }
-    const dt = Math.min(0.1, Math.max(0.001, (now - this.lastFrameAt) / 1000));
-    this.lastFrameAt = now;
     TOON.time.value = now / 1000;
-    const self = benched ? null : this.net.predicted;
     this.remotes.localTeam = self?.team ?? -1;
-    this.remotes.update(this.net.remotePlayers(now), dt);
+    this.remotes.update(others, dt);
     this.tracers.update(now, this.camera);
     this.effects.update(now, this.camera, dt);
     this.entityViews.update(this.net.entities(now), now);
     this.updateOwnBody(self, pos, dt);
-    this.audio.setListener(this.camera.position, this.camera.rotation.y);
+    // In the arena view the ears are the hero's, not the camera's up in the air.
+    if (this.arenaView && pos) this.audio.setListener(new THREE.Vector3(pos.x, pos.y + TUNING.eyeHeight, pos.z), 0);
+    else this.audio.setListener(this.camera.position, this.camera.rotation.y);
     this.hud.panelOpen = this.matchUi.wantsPointer || this.settings.open;
     this.hud.update(self, self ? this.env.heroes[self.hero]! : null, now);
     this.objective.update(match, now);
@@ -444,10 +474,10 @@ export class Game {
     this.input.enabled = !panel;
     this.input.wantsMouse = !panel && !this.auto && this.net.state === 'joined' && !benched;
     // A panel that closes hands the mouse back; if the browser wants a fresh click for that, the hint asks for one.
-    if (this.hadPanel && this.input.wantsMouse && !this.input.locked && this.input.device === 'kbm') this.input.requestLock();
+    if (!this.arenaView && this.hadPanel && this.input.wantsMouse && !this.input.locked && this.input.device === 'kbm') this.input.requestLock();
     this.hadPanel = panel;
     this.panelOpen = panel;
-    this.hintEl.hidden = this.input.locked || this.input.device === 'gamepad' || this.params.autoplay !== '' || panel || this.net.state !== 'joined';
+    this.hintEl.hidden = !!this.arenaView || this.input.locked || this.input.device === 'gamepad' || this.params.autoplay !== '' || panel || this.net.state !== 'joined';
     if (this.net.state === 'joined' && this.net.roomCode) {
       const status = `room ${this.net.roomCode}`;
       if (this.statusEl.textContent !== status) {
@@ -487,13 +517,14 @@ export class Game {
   /** The local player's arms and weapon, footsteps, and the speed lines of a dash. */
   private updateOwnBody(self: PlayerState | null, pos: Vec3 | null, dt: number): void {
     const hero = self && pos ? (this.env.heroes[self.hero] ?? null) : null;
-    this.viewModel.set(hero, self?.team ?? 0);
+    // The arena view draws the whole hero instead (`ArenaView.body`).
+    this.viewModel.set(this.arenaView ? null : hero, self?.team ?? 0);
     if (!self || !pos) {
       this.post.speed = 0;
       return;
     }
     const speed = Math.hypot(self.vel.x, self.vel.z);
-    this.viewModel.update(this.camera, { speed, grounded: self.grounded, alive: self.alive, reloading: self.reloadTicks > 0, dashing: self.dashTicks > 0, stunned: self.statuses.some((x) => x.type === 'stun'), ultActive: self.ultActiveTicks > 0, yaw: this.camera.rotation.y, pitch: this.camera.rotation.x }, dt);
+    if (!this.arenaView) this.viewModel.update(this.camera, { speed, grounded: self.grounded, alive: self.alive, reloading: self.reloadTicks > 0, dashing: self.dashTicks > 0, stunned: self.statuses.some((x) => x.type === 'stun'), ultActive: self.ultActiveTicks > 0, yaw: this.camera.rotation.y, pitch: this.camera.rotation.x }, dt);
     this.post.speed += ((self.dashTicks > 0 ? 1 : 0) - this.post.speed) * Math.min(1, dt * 12);
     if (self.alive && self.grounded) {
       this.stepDist += Math.min(1, Math.hypot(pos.x - this.lastPos.x, pos.z - this.lastPos.z));
@@ -509,9 +540,10 @@ export class Game {
     this.lastPos.set(pos.x, pos.y, pos.z);
   }
 
-  /** The character on screen for a player: the first-person arms for the local player. */
+  /** The character on screen for a player. For the local player: the first-person arms, or the whole hero in the arena view. */
   private bodyOf(id: number): { fire(s?: number): void; cast(slot: number): void; flinch(s?: number): void; muzzle(out: THREE.Vector3, ahead?: number): THREE.Vector3; dying: number } | null {
-    return id === this.net.playerId ? this.viewModel.character : (this.remotes.get(id) ?? null);
+    if (id !== this.net.playerId) return this.remotes.get(id) ?? null;
+    return this.arenaView ? this.arenaView.body.character : this.viewModel.character;
   }
 
   private presentCtx(now: number): PresentCtx {
@@ -523,10 +555,12 @@ export class Game {
     const hero = this.env.heroes[p.hero];
     if (!hero) return;
     const ctx = this.presentCtx(performance.now());
-    const base: Omit<PrimitiveUse, 'prim'> = { hero, slot: it.slot, playerId: p.id, team: p.team, pos: p.pos, yaw: p.yaw, pitch: p.pitch, shotSeq: it.seq, own };
+    // Seen from the eye, the player's own effects are drawn small and start a little way out.
+    const near = own && !this.arenaView;
+    const base: Omit<PrimitiveUse, 'prim'> = { hero, slot: it.slot, playerId: p.id, team: p.team, pos: p.pos, yaw: p.yaw, pitch: p.pitch, shotSeq: it.seq, own, near };
     const body = this.bodyOf(p.id);
     if (body && body.dying === 0) {
-      const m = body.muzzle(new THREE.Vector3(), own ? 0.2 : 0.6);
+      const m = body.muzzle(new THREE.Vector3(), near ? 0.2 : 0.6);
       base.muzzle = { x: m.x, y: m.y, z: m.z };
     }
     if (it.kind === 'primary') {
@@ -565,6 +599,7 @@ export class Game {
       posOf: (id) => viewOf(id)?.pos,
       teamOf: (id) => this.matchUi.teamOf(id),
     });
+    this.arenaView?.onEvent(e, this.net.playerId, now, (id) => (id === this.net.playerId ? this.net.predicted?.pos : viewOf(id)?.pos));
     switch (e.kind) {
       case 'cast':
       case 'land': {
@@ -587,6 +622,7 @@ export class Game {
         if (e.victim === this.net.playerId) {
           this.cues.play('hurt');
           this.post.tint(0xff2a2a, Math.min(0.55, 0.15 + e.amount / 120));
+          this.arenaView?.body.character?.flinch(Math.min(1, e.amount / 40));
         } else {
           this.remotes.get(e.victim)?.flinch(Math.min(1, e.amount / 40));
         }
@@ -648,7 +684,7 @@ export class Game {
   }
 
   /** Read-only state for browser tests and debugging. */
-  private exposeDebugApi(): void {
+  private exposeDebugApi(canvas: HTMLCanvasElement): void {
     const game = this; // eslint-disable-line @typescript-eslint/no-this-alias
     (window as any).__game = {
       get frames() { return game.frames; },
@@ -684,6 +720,17 @@ export class Game {
       get look() { return { yaw: game.input.yaw, pitch: game.input.pitch }; },
       get arcs() { return game.hud.arcsShown; },
       get arcsSeen() { return game.hud.arcsSeen; },
+      get view() { return game.params.view; },
+      get camera() { const c = game.camera; return { x: c.position.x, y: c.position.y, z: c.position.z, pitch: c.rotation.x, yaw: c.rotation.y, fov: c.fov }; },
+      /** Arena view: the player's own hero as drawn, where it is aiming, and whether the arena is in the camera's way. */
+      get ownBody() { const b = game.arenaView?.body; return b ? { shown: b.shown, x: b.group.position.x, y: b.group.position.y, z: b.group.position.z, yaw: b.character?.group.rotation.y ?? 0 } : null; },
+      get aimPoint() { return game.arenaView ? { ...game.arenaView.aimPoint } : null; },
+      get aimTarget() { return game.arenaView?.aimTarget ?? -1; },
+      get occluding() { return game.arenaView?.occluding ?? false; },
+      get bars() { return game.arenaView?.bars.shown ?? []; },
+      get damageNumbers() { return game.arenaView?.bars.numbersShown ?? 0; },
+      get cursor() { return canvas.style.cursor; },
+      screenOf: (p: Vec3) => game.arenaView?.screenOf(p) ?? null,
       /** Drop the connection, as a network failure would. */
       disconnect: () => game.conn.close(),
       /** Where the game server is, for tests that talk to it directly. */

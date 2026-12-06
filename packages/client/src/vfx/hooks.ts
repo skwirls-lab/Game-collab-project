@@ -27,6 +27,8 @@ export interface PrimitiveUse {
   shotSeq: number;
   /** True for the local player (shown instantly from prediction). */
   own: boolean;
+  /** True when the local player's effects are seen from the eye (first person): drawn small, and starting a little way out. */
+  near?: boolean;
   /** Where the weapon's muzzle is on screen, when a character is being drawn for this player. */
   muzzle?: Vec3;
 }
@@ -45,7 +47,7 @@ const muzzleOf = (u: PrimitiveUse): Vec3 => {
   if (u.muzzle) return u.muzzle;
   const eye = eyeOf(u);
   const f = aimDir(u.yaw, 0);
-  const side = u.own ? 0.25 : 0;
+  const side = u.near ? 0.25 : 0;
   return { x: eye.x + f.x * 0.5 - f.z * side, y: eye.y - 0.2, z: eye.z + f.z * 0.5 + f.x * side };
 };
 const along = (o: Vec3, d: Vec3, t: number): Vec3 => ({ x: o.x + d.x * t, y: o.y + d.y * t, z: o.z + d.z * t });
@@ -70,14 +72,14 @@ export const primitiveHooks: Record<PrimitiveKind, Hook> = {
     for (const r of shotRays(ctx.env.col, eye, u.yaw, u.pitch, u.prim, u.playerId, u.shotSeq)) {
       const end = along(eye, r.dir, r.dist);
       // Your own streak starts a little way out, so it does not fill the screen.
-      ctx.tracers.add(u.own ? toward(from, end, 1.4) : from, end, ctx.now, color, 0.05);
+      ctx.tracers.add(u.near ? toward(from, end, 1.4) : from, end, ctx.now, color, 0.05);
       // A shot that stopped short of its range hit something: mark the spot.
       if (r.dist < u.prim.range - 0.01) {
         ctx.effects.star(along(eye, r.dir, r.dist - 0.08), 0xfff2b0, 0.22, ctx.now, 110);
         ctx.effects.sparks(end, color, 2, 3, ctx.now, 240);
       }
     }
-    ctx.effects.star(from, 0xfff2b0, u.own ? 0.035 : 0.3, ctx.now, 70);
+    ctx.effects.star(from, 0xfff2b0, u.near ? 0.035 : 0.3, ctx.now, 70);
     ctx.cues.play('primitive.hitscan', from, u.own, soundOf(u, 'primitive.hitscan'));
   },
   beam: (ctx, u) => {
@@ -86,14 +88,14 @@ export const primitiveHooks: Record<PrimitiveKind, Hook> = {
     const d = aimDir(u.yaw, u.pitch);
     const dist = ctx.env.col.raycast(eye, d, u.prim.range)?.dist ?? u.prim.range;
     const end = along(eye, d, dist);
-    const start = u.own ? toward(muzzleOf(u), end, 1.2) : muzzleOf(u);
+    const start = u.near ? toward(muzzleOf(u), end, 1.2) : muzzleOf(u);
     ctx.tracers.add(start, end, ctx.now, teamColor(u.team), 0.11, 90);
     ctx.tracers.add(start, end, ctx.now, 0xffffff, 0.035, 90);
     if (u.shotSeq % 3 === 0) ctx.effects.sparks(end, teamColor(u.team), 1, 2.5, ctx.now, 220);
     if (u.shotSeq % 8 === 0) ctx.cues.play('primitive.beam', eye, u.own, soundOf(u, 'primitive.beam'));
   },
   projectile: (ctx, u) => {
-    ctx.effects.star(muzzleOf(u), teamColor(u.team), u.own ? 0.045 : 0.4, ctx.now, 110);
+    ctx.effects.star(muzzleOf(u), teamColor(u.team), u.near ? 0.045 : 0.4, ctx.now, 110);
     ctx.cues.play('primitive.projectile', u.pos, u.own, soundOf(u, 'primitive.projectile'));
   },
   melee: (ctx, u) => {

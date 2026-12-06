@@ -65,6 +65,16 @@ export class Input {
   private readonly padPresses = new PadPresses();
   private kbmUsed = false;
   private lastPadAt = 0;
+  /**
+   * Arena view: the mouse is a visible cursor that points at the ground. No pointer lock is taken,
+   * a click in the game view fires, and the sticks do not turn the view: the game works out yaw and
+   * pitch from `mouse` or `padAim` and writes them to `yaw` and `pitch` itself.
+   */
+  freeAim = false;
+  /** Where the cursor is in the window, in CSS pixels. `seen` is false until the mouse first moves. */
+  readonly mouse = { x: 0, y: 0, seen: false };
+  /** The right stick as read last, before any deadzone. */
+  readonly padAim = { x: 0, y: 0 };
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
@@ -85,8 +95,17 @@ export class Input {
     // game view must reach us whatever is drawn there. Clicks on real controls are left alone.
     window.addEventListener('mousedown', (e) => {
       this.kbmUsed = true;
+      this.trackMouse(e);
+      const control = e.target instanceof Element && e.target.closest(INTERACTIVE);
+      if (this.freeAim) {
+        // The cursor is free: a click on the game view is a shot, a click on a control is that control's.
+        if (e.button === 0 && this.wantsMouse && this.enabled && !control) {
+          this.mouseButtons |= Btn.Primary;
+          this.tapped |= Btn.Primary;
+        }
+        return;
+      }
       if (!this.locked) {
-        const control = e.target instanceof Element && e.target.closest(INTERACTIVE);
         if (this.wantsMouse && !control) this.requestLock();
         return;
       }
@@ -101,12 +120,19 @@ export class Input {
     window.addEventListener('mousemove', (e) => {
       // A nudge of the desk is not a change of device; a deliberate movement is.
       if (Math.abs(e.movementX) + Math.abs(e.movementY) > 3) this.kbmUsed = true;
+      this.trackMouse(e);
       if (!this.locked || !this.enabled) return;
       this.yaw -= e.movementX * this.sensitivity;
       this.pitch -= e.movementY * this.sensitivity;
       this.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.pitch));
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  private trackMouse(e: MouseEvent): void {
+    this.mouse.x = e.clientX;
+    this.mouse.y = e.clientY;
+    this.mouse.seen = true;
   }
 
   get locked(): boolean {
@@ -152,6 +178,8 @@ export class Input {
       this.device = device;
       this.onDevice?.(device);
     }
+    this.padAim.x = pad ? (axes[2] ?? 0) : 0;
+    this.padAim.y = pad ? (axes[3] ?? 0) : 0;
     if (!pad) {
       this.padMove = { moveX: 0, moveZ: 0 };
       this.padHeldButtons = 0;
@@ -173,6 +201,7 @@ export class Input {
     // A press between two simulation ticks still counts, as it does for keys.
     this.tapped |= down & ~this.padHeldButtons;
     this.padHeldButtons = down;
+    if (this.freeAim) return;
     const turn = stickLook(axes[2] ?? 0, axes[3] ?? 0, dt, { sensitivity: this.padSensitivity, invertY: this.padInvertY });
     this.yaw += turn.yaw;
     this.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.pitch + turn.pitch));

@@ -4,6 +4,8 @@ import { CharacterView, TEAM_MAIN, type AnimState } from '../characters/characte
 
 const STUN_BIT = 1 << Math.max(0, (STATUS_TYPES as readonly string[]).indexOf('stun'));
 
+const GHOST_ALLY = 0x8fd4ff, GHOST_ENEMY = 0xff5a4d;
+
 interface Body {
   view: CharacterView;
   hero: number;
@@ -23,6 +25,10 @@ export class RemotePlayers {
   private readonly bodies = new Map<number, Body>();
   /** The local player's team, so bars can be coloured friend or foe. */
   localTeam = -1;
+  /** Draw a health bar over each character. Off in the arena view, where the interface draws them. */
+  showBars = true;
+  /** Arena view: show a flat silhouette, blue for allies and red for enemies, where scenery hides a character. */
+  ghosts = false;
 
   constructor(private heroes: readonly HeroDef[]) {}
 
@@ -33,7 +39,7 @@ export class RemotePlayers {
   private make(p: PlayerView): Body | null {
     const hero = this.heroes[p.hero];
     if (!hero) return null;
-    const view = new CharacterView(hero, p.team);
+    const view = new CharacterView(hero, p.team, false, this.ghosts);
     const canvas = document.createElement('canvas');
     canvas.width = 128;
     canvas.height = 20;
@@ -112,9 +118,10 @@ export class RemotePlayers {
       if (p.alive && p.health < b.lastHealth - 0.5) b.view.flinch(Math.min(1, (b.lastHealth - p.health) / 40));
       b.wasAlive = p.alive;
       b.lastHealth = p.health;
+      if (this.ghosts) b.view.setGhostColor(p.team === this.localTeam ? GHOST_ALLY : GHOST_ENEMY);
       b.view.update(s, dt);
-      b.bar.visible = p.alive;
-      if (p.alive) this.drawBar(b, p, this.heroes[p.hero]!.stats.health);
+      b.bar.visible = p.alive && this.showBars;
+      if (b.bar.visible) this.drawBar(b, p, this.heroes[p.hero]!.stats.health);
     }
     for (const [id, b] of this.bodies) if (!seen.has(id)) this.remove(id, b);
   }

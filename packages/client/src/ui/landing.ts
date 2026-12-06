@@ -20,10 +20,14 @@ export const CONTROLS: readonly (readonly [string, string, string])[] = [
   ['Esc', 'B Start', 'Settings'],
 ];
 
+/** The controls for a view: the arena view has no jump. */
+export const controlsFor = (view: 'arena' | 'fp'): typeof CONTROLS => (view === 'arena' ? CONTROLS.filter(([, , what]) => what !== 'Jump') : CONTROLS);
+
 export type LandingChoice = { kind: 'play'; name: string } | { kind: 'join'; name: string; room: string } | { kind: 'range'; name: string };
 
 export interface LandingDeps {
   initialName: string;
+  view?: 'arena' | 'fp';
   choose: (c: LandingChoice) => void;
   openSettings: () => void;
 }
@@ -39,7 +43,10 @@ export class Landing {
   private readonly keysEl: HTMLDListElement;
   private readonly padNote: HTMLDivElement;
 
+  private readonly view: 'arena' | 'fp';
+
   constructor(parent: HTMLElement, deps: LandingDeps) {
+    this.view = deps.view ?? 'fp';
     this.el = h('div', parent, 'landing', 'landing');
 
     const gear = h('button', this.el, 'btn btn-icon landing-gear', 'settings-button');
@@ -101,7 +108,7 @@ export class Landing {
     const how = h('div', this.el, 'panel how-to', 'how-to-play');
     h('div', how, 'panel-title', '', 'How to play');
     h('p', how, 'how-goal', '', `Two crews of three fight over the ${WORLD.resource} shard in ${WORLD.arena}. Stand on the point to claim it, hold it to 100% and your crew wins.`);
-    this.keysEl = h('dl', how, 'keys');
+    this.keysEl = h('dl', how, 'keys', 'landing-controls');
     this.padNote = h('div', how, 'panel-note', 'how-to-pad', 'Controllers work too: press any button on yours and these hints switch over.');
     this.setDevice('kbm');
 
@@ -135,7 +142,7 @@ export class Landing {
   setDevice(device: Device): void {
     this.keysEl.textContent = '';
     this.keysEl.dataset.device = device;
-    for (const [keys, pad, what] of CONTROLS) {
+    for (const [keys, pad, what] of controlsFor(this.view)) {
       const label = device === 'gamepad' ? pad : keys;
       if (!label) continue;
       const dt = h('dt', this.keysEl);

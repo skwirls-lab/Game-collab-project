@@ -71,6 +71,8 @@ export class Hud {
   nameOf: (id: number) => string = (id) => `Player ${id + 1}`;
   /** Hide the crosshair while a panel has the mouse. */
   panelOpen = false;
+  /** Arena view: damage arcs point across the screen (up is -Z), not around the way the hero faces. */
+  screenRelative = false;
 
   constructor(parent: HTMLElement) {
     this.root = h('div', parent, 'hud');
@@ -268,8 +270,8 @@ export class Hud {
       const dx = a.from.x - self.pos.x;
       const dz = a.from.z - self.pos.z;
       // Yaw 0 faces -Z and positive yaw turns left: forward is (-sin, -cos), right is (cos, -sin).
-      const s = Math.sin(self.yaw);
-      const c = Math.cos(self.yaw);
+      const s = this.screenRelative ? 0 : Math.sin(self.yaw);
+      const c = this.screenRelative ? 1 : Math.cos(self.yaw);
       const ahead = -dx * s - dz * c;
       const right = dx * c - dz * s;
       const angle = Math.atan2(right, ahead);

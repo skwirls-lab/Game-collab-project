@@ -76,6 +76,8 @@ export interface SettingsDeps {
   initial: Settings;
   /** The quality the game is actually running at. */
   activeQuality: QualitySetting;
+  /** In the arena view the mouse is a cursor and the lens is fixed: the look settings are left out. */
+  view?: 'arena' | 'fp';
   /** Apply a change straight away. */
   apply: (s: Settings) => void;
   /** Quality needs a fresh renderer: reload the page at this tier. */
@@ -108,9 +110,12 @@ export class SettingsPanel {
     close.dataset.default = '';
     close.onclick = () => this.close();
 
+    const arena = deps.view === 'arena';
+    const LOOK_ONLY: readonly string[] = ['sensitivity', 'fov', 'padSensitivity', 'invertY'];
     const slider = (label: string, key: 'sensitivity' | 'fov' | 'volume' | 'padSensitivity', step: number, show: (v: number) => string): void => {
       const [min, max] = SETTING_LIMITS[key];
       const row = h('label', panel, 'setting-row');
+      row.hidden = arena && LOOK_ONLY.includes(key);
       h('span', row, 'setting-label', '', label);
       const input = h('input', row, 'setting-slider', `setting-${key}`);
       input.type = 'range';
@@ -158,6 +163,7 @@ export class SettingsPanel {
 
     const check = (label: string, key: 'words' | 'invertY', on: string): void => {
       const row = h('label', panel, 'setting-row');
+      row.hidden = arena && LOOK_ONLY.includes(key);
       h('span', row, 'setting-label', '', label);
       const box = h('input', row, 'setting-check', `setting-${key}`);
       box.type = 'checkbox';

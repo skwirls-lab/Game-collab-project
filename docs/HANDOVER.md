@@ -187,3 +187,37 @@ The server scales to zero and the site is static, so an idle month should cost c
 4. Replace the fiction in `OWNER_INPUTS.md` with the family's own, and the placeholder art slot by slot (`howto/add-art.md`).
 5. First engine work, in order: delta snapshots, match length, aim assist for controllers, a second map.
 6. Hold a human playtest before any further balance work.
+
+## 12. The arena-view experiment
+
+A design test added after the proof of concept was finished: the same game seen from an angled camera above the hero instead of through its eyes. The owner expects to move to a game engine, so this was built to answer "does the game work from up here?", not to last. `ARCHITECTURE.md` lists the files.
+
+### What changed
+
+- A fixed camera: 55 degrees down, 15.5 m from the hero, 36 degree field of view, always facing the same way. It follows the hero and leans up to 0.9 m toward the cursor. The numbers are `ARENA_CAM` in `render/arenaCamera.ts`.
+- You see your own hero, fully animated, instead of first-person arms.
+- Aiming is a visible cursor. The hero turns to face it and the shot passes at chest height over the spot. A cursor on or near an enemy locks to their chest. Supports can lock to allies.
+- W A S D moves relative to the screen, not to the way the hero faces.
+- A controller is twin-stick: the right stick sets a direction, with a small pull toward enemies.
+- No jump.
+- Walls between the camera and the hero fade with a dither. Spawn-room roofs, the boundary wall nearest the camera, the posters that face away and the skyline are not drawn at all. Characters behind tall scenery show as a flat coloured outline.
+- Health bars and names over every head, floating damage and heal numbers, and one bar at the bottom centre with health, abilities and ammo.
+- `?view=fp` gives the old view back. Browser tests still default to it.
+
+### What carried over untouched
+
+The simulation, the netcode, the server, the bots, the six heroes and every balance number. Nothing in `packages/shared` or `packages/server` changed. The client turns the cursor into the same yaw, pitch, movement and buttons a first-person player would send, so prediction, lag compensation and reconnection work as before. This is the main result: the central rule made a new camera and control scheme a client-only change.
+
+### What does not fit yet
+
+- **Hitscan rifles and head shots.** Weapons reach 40 to 100 m but the screen shows about 9 m ahead and 5 m behind. Enemies shoot you from off screen. The aim goes through the chest, so nobody can choose a head shot; critical hits now happen by luck.
+- **Maps built for first-person sight lines.** Beacon Yard uses tall walls and long lanes to control who sees whom. From above those walls are mostly something to fade out, and the lanes are longer than the screen. A map for this view wants low cover, shorter distances and nothing overhead.
+- **Vertical play.** The platform, the gantry and Updraft still work, but height is hard to read from above and the cursor cannot say "aim at the one upstairs" clearly. With no jump, the tops of the two crates on the point and the practice block cannot be reached. No route needs a jump: the map test walks every waypoint link holding forward only.
+- **Lobbed shots.** The grenade is aimed like a bullet, so it does not land under the ring.
+- **Team colours.** Bars are blue for allies and red for enemies, but costumes and rooms keep fixed team colours, so a team B player sees red-suited allies under blue bars.
+- **The cutout.** It also fades nearby crates that are not really in the way.
+- **Bots.** They still play as first-person players and fight at ranges the camera does not show.
+
+### If the game stays in this view
+
+Rebuild the map for it, shorten weapon ranges or turn rifles into visible projectiles, decide what a critical hit means without head shots, and give bots the same view distance as players.

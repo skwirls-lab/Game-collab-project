@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CUTOUT, cutoutFragment } from './cutout';
 
 /**
  * The comic-book look: a cel-shaded material with two or three tone bands, halftone dots in the
@@ -85,6 +86,9 @@ varying vec4 vCol;
 varying vec3 vN;
 varying vec3 vWorld;
 varying vec3 vObj;
+#ifdef USE_CUTOUT
+${cutoutFragment('vWorld')}
+#endif
 
 float hash3(vec3 p) {
   p = fract(p * 0.3183099 + 0.1);
@@ -145,6 +149,9 @@ vec2 surfacePattern(vec3 p, vec3 n) {
 }
 
 void main() {
+  #ifdef USE_CUTOUT
+  cutoutDiscard();
+  #endif
   vec3 base = uColor * vCol.rgb;
   vec3 n = normalize(vN);
   if (!gl_FrontFacing) n = -n;
@@ -205,6 +212,8 @@ export interface ToonOptions {
   patternScale?: number;
   opacity?: number;
   side?: THREE.Side;
+  /** Arena view: let the hero be seen through this surface (see `cutout.ts`). */
+  cutout?: boolean;
 }
 
 const INK = new THREE.Color(0x141826);
@@ -219,9 +228,10 @@ export const toonMaterial = (o: ToonOptions = {}): THREE.ShaderMaterial => {
     transparent: opacity < 1,
     depthWrite: opacity >= 1,
     side: o.side ?? THREE.FrontSide,
-    defines: o.vertexColors ? { USE_VCOL: '' } : {},
+    defines: { ...(o.vertexColors ? { USE_VCOL: '' } : {}), ...(o.cutout ? { USE_CUTOUT: '' } : {}) },
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      ...CUTOUT,
       uColor: { value: new THREE.Color(o.color ?? 0xffffff) },
       uSunDir: TOON.sunDir,
       uBandLow: TOON.bandLow,
@@ -255,6 +265,9 @@ const HULL_VERT = /* glsl */ `
 attribute vec3 aHullN;
 #endif
 uniform float uWidth;
+#ifdef USE_CUTOUT
+varying vec3 vCutWorld;
+#endif
 void main() {
   #ifdef USE_HULL_NORMAL
   vec3 objectNormal = aHullN;
@@ -271,6 +284,9 @@ void main() {
   float w = uWidth * (1.0 + clamp(-mvPosition.z, 0.0, 60.0) * 0.045);
   mvPosition.xyz += vn * w;
   gl_Position = projectionMatrix * mvPosition;
+  #ifdef USE_CUTOUT
+  vCutWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+  #endif
   #include <fog_vertex>
 }`;
 
@@ -279,7 +295,14 @@ const HULL_FRAG = /* glsl */ `
 #include <fog_pars_fragment>
 uniform vec3 uColor;
 uniform float uDissolve;
+#ifdef USE_CUTOUT
+varying vec3 vCutWorld;
+${cutoutFragment('vCutWorld')}
+#endif
 void main() {
+  #ifdef USE_CUTOUT
+  cutoutDiscard();
+  #endif
   if (uDissolve > 0.6) discard;
   gl_FragColor = vec4(uColor, 1.0);
   #include <tonemapping_fragment>
@@ -291,15 +314,16 @@ void main() {
  * The ink outline: the same mesh drawn inside-out and pushed along its normals. Geometry with an
  * `aHullN` attribute (smoothed normals) is pushed along that instead, so hard edges stay closed.
  */
-export const hullMaterial = (color: THREE.ColorRepresentation = INK, width = 0.022, smoothNormals = false): THREE.ShaderMaterial =>
+export const hullMaterial = (color: THREE.ColorRepresentation = INK, width = 0.022, smoothNormals = false, cutout = false): THREE.ShaderMaterial =>
   new THREE.ShaderMaterial({
     vertexShader: HULL_VERT,
     fragmentShader: HULL_FRAG,
     side: THREE.BackSide,
     fog: true,
-    defines: smoothNormals ? { USE_HULL_NORMAL: '' } : {},
+    defines: { ...(smoothNormals ? { USE_HULL_NORMAL: '' } : {}), ...(cutout ? { USE_CUTOUT: '' } : {}) },
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      ...CUTOUT,
       uColor: { value: new THREE.Color(color) },
       uWidth: { value: width },
       uDissolve: { value: 0 },

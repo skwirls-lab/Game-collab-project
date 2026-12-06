@@ -60,7 +60,7 @@ Each tick it: works out who it can see (range, field of view, line of sight); pi
 
 | Folder | What is in it |
 |---|---|
-| `app/` | Address parameters (`params.ts`) |
+| `app/` | Address parameters (`params.ts`), including `view` |
 | `core/` | Connection, lag simulator, clock sync, prediction, interpolation. No DOM |
 | `input/` | Keyboard and mouse (`input.ts`), controller (`gamepad.ts`). Both feed one input state; the last device touched sets the on-screen hints |
 | `render/` | Toon shader and ink outlines (`toon.ts`), arena (`arena.ts`), other players (`remotePlayers.ts`), projectiles and barriers (`entities.ts`), control point (`objective.ts`), first-person arms (`viewModel.ts`), tracers, post-processing and quality tiers (`post.ts`) |
@@ -73,6 +73,23 @@ Each tick it: works out who it can see (range, field of view, line of sight); pi
 Characters are one skinned mesh plus one outline mesh each, built in code from boxes, cylinders and lathes bound rigidly to one bone apiece, and animated procedurally (no animation files). The outline is an inverted hull whose width is set in view space.
 
 Quality tiers (`QUALITY` in `render/post.ts`): low draws straight to the screen; medium and high add bloom, the halftone and speed-line pass and shadows. Under browser automation at low quality the client draws at half resolution and only every third frame, because software rendering otherwise starves the test server.
+
+## Arena view
+
+The default view for people is an angled camera above the hero (`?view=arena`); first person is `?view=fp`, and stays the default under browser automation. It is a client-only layer. The simulation, server and protocol are the same in both views.
+
+| File | Role |
+|---|---|
+| `arenaView.ts` | Ties the view together: aim, input conversion, camera, own body, reticle, cutout, bars |
+| `input/aim.ts` | Pure maths, unit tested: cursor point to yaw and pitch, screen-relative movement to the hero-relative movement the simulation wants, twin-stick direction |
+| `render/arenaCamera.ts` | The camera. All its numbers are in `ARENA_CAM` |
+| `render/ownBody.ts` | The player's own full character at the predicted position |
+| `render/reticle.ts` | The ring on the ground at the aim point |
+| `render/cutout.ts` | The dither that fades arena geometry between the camera and the hero |
+| `render/arenaTrim.ts` | Leaves out scenery that is only ever in the way (spawn-room roofs, the wall nearest the camera). Rendering only; collision still uses the map |
+| `ui/worldBars.ts` | Health bars and names over heads, floating damage and heal numbers |
+
+Each tick the client works out yaw and pitch from the aim point and the predicted position, turns W A S D from screen directions into hero-relative movement, and drops the jump button. The server receives an ordinary input and cannot tell which view sent it.
 
 ## Art slots
 

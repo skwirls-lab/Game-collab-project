@@ -7,7 +7,7 @@ const boot = async (): Promise<void> => {
   await initPhysics();
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const ui = document.getElementById('ui') as HTMLDivElement;
-  const params = parseParams(location.search);
+  const params = parseParams(location.search, navigator.webdriver);
   if (params.shot && runStudioShot(canvas, params.shot)) return;
   new Game(canvas, ui, params);
 };

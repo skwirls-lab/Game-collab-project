@@ -1697,3 +1697,166 @@ kbd {
   text-shadow: 6px 6px 0 var(--ink);
   margin-top: -2.6rem;
 }
+
+/* --- Arena view (angled top-down): bars over characters, floating numbers, one action bar --- */
+.world-bars {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none !important;
+}
+.wbar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.12rem;
+  --bar: var(--b);
+  --name: #ffd9d3;
+}
+.wbar[data-rel='ally'] {
+  --bar: #3f8cff;
+  --name: #cfe6ff;
+}
+.wbar[data-rel='self'] {
+  --bar: #58e07c;
+  --name: #fff;
+}
+.wbar-name {
+  color: var(--name);
+  font: 800 0.8rem/1.1 var(--body);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  text-shadow: 1px 1px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink), 0 2px 0 var(--ink);
+}
+.wbar-track {
+  position: relative;
+  display: flex;
+  width: var(--w, 5rem);
+  height: 0.6rem;
+  border: 2px solid var(--ink);
+  background: #2a2f3a;
+  box-shadow: 2px 2px 0 var(--ink);
+  transform: skewX(-12deg);
+  overflow: hidden;
+}
+.wbar[data-rel='self'] .wbar-track {
+  height: 0.7rem;
+  outline: 2px solid #fff;
+}
+.wbar-fill {
+  background: linear-gradient(rgba(255, 255, 255, 0.75) 0 26%, var(--bar) 26%);
+}
+.wbar[data-low='1'][data-rel='self'] .wbar-fill {
+  background: linear-gradient(#ffd3cf 0 26%, #ff8a3c 26%);
+}
+.wbar-bonus {
+  background: linear-gradient(#fff 0 26%, #fff2b0 26%);
+}
+.wbar-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(100% / var(--ticks, 4) - 2px), var(--ink) calc(100% / var(--ticks, 4) - 2px) calc(100% / var(--ticks, 4)));
+}
+.wnum {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #fff;
+  font: 900 1.55rem/1 var(--display);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  text-shadow: 2px 2px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink), 0 2px 0 var(--ink), 2px 0 0 var(--ink);
+}
+.wnum.crit {
+  color: var(--yellow);
+  font-size: 2.4rem;
+}
+.wnum.heal {
+  color: #4dffb0;
+}
+#ui:has(.results:not([hidden])) .world-bars {
+  display: none;
+}
+
+/* The ground reticle replaces the crosshair and the hit marker; numbers say what a hit did. */
+#ui[data-view='arena'] :is(.crosshair, .hud-marker) {
+  display: none;
+}
+#ui[data-view='arena'] .kill-marker {
+  top: 24%;
+}
+#ui[data-view='arena'] .hud-respawn {
+  top: 22%;
+}
+
+/* One bar at the bottom centre: abilities above, own health under them, ammo beside. */
+#ui[data-view='arena'] .abilities {
+  bottom: 3.05rem;
+  gap: 0;
+}
+#ui[data-view='arena'] .ability {
+  width: 6.9rem;
+  --box: 3.7rem;
+}
+#ui[data-view='arena'] .ability.ult {
+  --box: 4.7rem;
+}
+#ui[data-view='arena'] .ability.ult .ab-value {
+  bottom: 1rem;
+}
+#ui[data-view='arena'] .hud-vitals {
+  left: 50%;
+  bottom: 0.75rem;
+  transform: translateX(-50%);
+  align-items: center;
+}
+#ui[data-view='arena'] .hud-vitals::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -6.5rem -1.3rem -0.45rem;
+  background: var(--dots-light), rgba(12, 18, 32, 0.78);
+  border: 3px solid var(--ink);
+  box-shadow: 4px 4px 0 var(--ink);
+  transform: skewX(-6deg);
+}
+#ui[data-view='arena'] :is(.hud-portrait, .hud-hero-name) {
+  display: none;
+}
+#ui[data-view='arena'] .hud-vitals-body {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.7rem;
+}
+#ui[data-view='arena'] .hud-health {
+  font-size: 1.7rem;
+  margin: 0;
+  min-width: 5.6rem;
+  text-align: right;
+}
+#ui[data-view='arena'] .hp-bar {
+  width: 15rem;
+  height: 1.05rem;
+}
+#ui[data-view='arena'] .hud-gun {
+  left: calc(50% + 14.6rem);
+  right: auto;
+  bottom: 0.9rem;
+  align-items: flex-start;
+}
+#ui[data-view='arena'] .hud-ammo {
+  font-size: 2.3rem;
+}
+#ui[data-view='arena'] .ammo-bar {
+  width: 6.5rem;
+}
+#ui .arena-hint {
+  top: 70%;
+  font-size: 0.95rem;
+  animation: none;
+  opacity: 0.92;
+}
