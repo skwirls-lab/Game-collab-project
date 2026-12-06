@@ -26,6 +26,9 @@ const firstPad = (): Gamepad | null => {
  * Keyboard, mouse and controller state for the local player. Mouse look needs pointer lock; a
  * controller does not. Whichever device was touched last is the one in use.
  */
+/** How long a tapped button stays down at least, so a quick press survives a hitch. */
+const TAP_HOLD_MS = 120;
+
 export class Input {
   yaw = 0;
   pitch = 0;
@@ -35,8 +38,23 @@ export class Input {
   private mouseButtons = 0;
   /** Buttons pressed since the last sample, so a quick tap between ticks is not lost. */
   private tapped = 0;
-  private tapsSampled = 0;
-  enabled = true;
+  /** When the held taps were first read by a tick (0: not yet), and in how many frames since. */
+  private tapSampledAt = 0;
+  private tapFrames = 0;
+  private tapReadThisFrame = false;
+  /** True while a panel has the controls. Asked at the moment of each key press and each sample, not once a frame. */
+  blocked: () => boolean = () => false;
+  get enabled(): boolean {
+    return !this.blocked();
+  }
+  /** A new tap starts its own hold, and keeps any earlier tap alive with it. */
+  private tap(buttons: number): void {
+    // A key pressed while a panel is open belongs to the panel: it must not fire when the panel closes.
+    if (this.blocked()) return;
+    this.tapped |= buttons;
+    this.tapSampledAt = 0;
+    this.tapFrames = 0;
+  }
   /** True when the game itself let go of the mouse (a panel opened), as opposed to the player pressing Esc. */
   released = false;
   /** Set by the game: true while play wants the mouse (in a match, no panel open). A click then takes pointer lock. */
@@ -82,7 +100,7 @@ export class Input {
       this.kbmUsed = true;
       this.keys.add(e.code);
       const b = KEY_BUTTONS[e.code];
-      if (b) this.tapped |= b;
+      if (b) this.tap(b);
       if (e.code === 'Tab' || e.code === 'F3' || (this.locked && e.code === 'Space')) e.preventDefault();
       this.onKey?.(e.code);
     });
@@ -101,7 +119,7 @@ export class Input {
         // The cursor is free: a click on the game view is a shot, a click on a control is that control's.
         if (e.button === 0 && this.wantsMouse && this.enabled && !control) {
           this.mouseButtons |= Btn.Primary;
-          this.tapped |= Btn.Primary;
+          this.tap(Btn.Primary);
         }
         return;
       }
@@ -111,7 +129,7 @@ export class Input {
       }
       if (e.button === 0) {
         this.mouseButtons |= Btn.Primary;
-        this.tapped |= Btn.Primary;
+        this.tap(Btn.Primary);
       }
     });
     window.addEventListener('mouseup', (e) => {
@@ -159,8 +177,13 @@ export class Input {
    */
   pollGamepad(now: number): void {
     // Taps that the last frame's ticks have seen are over; ones that arrived since are still to come.
-    this.tapped &= ~this.tapsSampled;
-    this.tapsSampled = 0;
+    // A tap is held for at least two frames' worth of ticks and at least TAP_HOLD_MS. After a slow frame
+    // the first ticks of a batch reach the server too late to count, and on a bad one the whole batch can.
+    if (this.tapReadThisFrame) {
+      this.tapReadThisFrame = false;
+      this.tapFrames++;
+      if (this.tapFrames >= 2 && now - this.tapSampledAt >= TAP_HOLD_MS) this.tapped = 0;
+    }
     const dt = Math.min(0.1, Math.max(0, (now - this.lastPadAt) / 1000));
     this.lastPadAt = now;
     const pad = firstPad();
@@ -199,7 +222,7 @@ export class Input {
     this.padSuppress &= padButtons(buttons);
     const down = padButtons(buttons) & ~this.padSuppress;
     // A press between two simulation ticks still counts, as it does for keys.
-    this.tapped |= down & ~this.padHeldButtons;
+    if (down & ~this.padHeldButtons) this.tap(down & ~this.padHeldButtons);
     this.padHeldButtons = down;
     if (this.freeAim) return;
     const turn = stickLook(axes[2] ?? 0, axes[3] ?? 0, dt, { sensitivity: this.padSensitivity, invertY: this.padInvertY });
@@ -218,7 +241,10 @@ export class Input {
     for (const code in KEY_BUTTONS) if (k.has(code)) buttons |= KEY_BUTTONS[code]!;
     // A tap stays down for every tick sampled in this frame. After a slow frame the first ticks of the
     // batch reach the server too late to count, and a press that lived on only one of them would be lost.
-    this.tapsSampled |= this.tapped;
+    if (this.tapped && !this.tapReadThisFrame) {
+      this.tapReadThisFrame = true;
+      if (this.tapSampledAt === 0) this.tapSampledAt = performance.now();
+    }
     // Keys and stick add up (and are capped), so either works without a mode switch.
     const moveX = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + this.padMove.moveX;
     const moveZ = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0) + this.padMove.moveZ;

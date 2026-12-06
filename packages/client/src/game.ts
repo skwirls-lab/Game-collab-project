@@ -152,6 +152,9 @@ export class Game {
     }
 
     this.input = new Input(canvas);
+    // Panels take the controls. Asked live, so a key pressed in the instant after a panel closes still counts
+    // and one pressed while it is open never does.
+    this.input.blocked = () => !!(this.matchUi?.wantsPointer || this.settings?.open || this.netError?.open || this.landing);
     this.statusEl = document.createElement('div');
     this.statusEl.className = 'status-pill';
     this.statusEl.dataset.testid = 'net-status';
@@ -415,9 +418,6 @@ export class Game {
 
   private frame(now: number): void {
     requestAnimationFrame((t) => this.frame(t));
-    // Whether the game has the controls is settled before input is read, so that a key pressed in the
-    // instant after a panel closes is not thrown away.
-    this.input.enabled = !(this.matchUi.wantsPointer || this.settings.open || this.netError.open || !!this.landing);
     this.input.pollGamepad(now);
     if (!this.padNote.hidden && now > this.padNoteUntil) this.padNote.hidden = true;
     this.conn.pump();
@@ -471,7 +471,6 @@ export class Game {
     // Panels need the mouse; the game takes it back when they close.
     const panel = this.matchUi.wantsPointer || this.settings.open || this.netError.open || !!this.landing;
     if (panel) this.input.releaseLock();
-    this.input.enabled = !panel;
     this.input.wantsMouse = !panel && !this.auto && this.net.state === 'joined' && !benched;
     // A panel that closes hands the mouse back; if the browser wants a fresh click for that, the hint asks for one.
     if (!this.arenaView && this.hadPanel && this.input.wantsMouse && !this.input.locked && this.input.device === 'kbm') this.input.requestLock();
