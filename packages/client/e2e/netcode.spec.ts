@@ -29,8 +29,12 @@ test('two browsers in one room see each other move', async ({ browser }) => {
   }
 
   // What A draws for B is close to where B believes it is (they differ by interpolation delay only).
-  const seenByA = await a.evaluate(() => (window as any).__game.remotes[0].pos);
-  const selfB = await b.evaluate(() => (window as any).__game.pos);
+  // Both are read at the same moment: the player is walking, so every tenth of a second between two
+  // readings is half a metre of difference that has nothing to do with the netcode.
+  const [seenByA, selfB] = await Promise.all([
+    a.evaluate(() => (window as any).__game.remotes[0].pos),
+    b.evaluate(() => (window as any).__game.pos),
+  ]);
   expect(Math.hypot(seenByA.x - selfB.x, seenByA.z - selfB.z)).toBeLessThan(3);
   expect(errors).toEqual([]);
   await a.close();
