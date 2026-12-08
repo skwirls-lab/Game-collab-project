@@ -2,6 +2,8 @@
 
 For an agent with no context who will build the real game in a new repository. This repository is a disposable proof of concept; read it for what it proved and take what is marked reusable.
 
+**Direction, decided 8 December 2026:** the real game will be a traditional hero shooter, most likely first-person, built in the Godot engine for Steam first and consoles perhaps later. It will not be the browser stack used here, and it will not use the arena view of section 12. Section 13 says what that means and is the place to start; sections 5 to 9 are the lessons to carry over; section 11 only applies if the browser stack is kept.
+
 Read in this order: this file, `PRD.md` (what was asked for), `ARCHITECTURE.md` (where things are), `howto/collaboration.md` (how three people and their agents share one repository), then `INSTRUCTIONS.md` (the build procedure, with the corrections in section 8 below).
 
 ## 1. What this is
@@ -181,6 +183,8 @@ The server scales to zero and the site is static, so an idle month should cost c
 
 ## 11. Starting the real project
 
+This section was written before the move to Godot was decided. It applies only if the TypeScript and browser stack is kept. For Godot, use section 13.
+
 1. New repository. Copy `packages/shared`, `packages/server`, `packages/headless` and `packages/client/src/core` as the foundation; they are the tested part.
 2. Copy the client presentation if the comic look stays; otherwise keep `render/toon.ts`, `characters/` and `vfx/effects.ts` as references.
 3. Set up branch protection and auto-merge on day one (`howto/collaboration.md`), and split CI into parallel jobs.
@@ -221,3 +225,75 @@ The simulation, the netcode, the server, the bots, the six heroes and every bala
 ### If the game stays in this view
 
 Rebuild the map for it, shorten weapon ranges or turn rifles into visible projectiles, decide what a critical hit means without head shots, and give bots the same view distance as players.
+
+## 13. The decision: a first-person hero shooter in Godot
+
+Written from the owner's decision and from general knowledge of Godot and the libraries named. Nothing in this section was built or tested here. Items marked "check" should be confirmed against current documentation before anyone relies on them.
+
+### What was decided
+
+- **Genre and camera:** a traditional hero shooter. Probably first-person; third-person over the shoulder is still possible. The arena view was tried, liked less, and is dropped.
+- **Engine:** Godot 4, not a browser.
+- **Platforms:** Steam first. Consoles later, perhaps.
+- **Still open:** first-person or third-person; GDScript or C#; where the game servers run; the art style.
+
+### What carries over, and how
+
+The code here is TypeScript and will not be copied. The designs will.
+
+| From this repository | In Godot |
+|---|---|
+| The central rule: gameplay is separate from drawing, runs in fixed ticks, and uses seeded randomness | Keep it. Put the simulation in plain scripts that touch no nodes for drawing, sound or interface. Run it at 60 ticks a second from the physics step. The server and the client run the same scripts |
+| Authoritative server, prediction with reconciliation, interpolation, lag compensation (sections 2 and 5) | Keep the design. Godot's built-in multiplayer gives transport, remote calls and spawning, but not prediction or lag compensation. Build them, or adopt an addon such as netfox (check that it suits a shooter and is maintained) |
+| Abilities composed from a fixed set of primitives; a hero is one data file | Keep. Godot `Resource` files or JSON. `packages/shared/src/heroes/` is the reference for the six heroes and every number |
+| Bots as an input source | Keep. A bot fills the same input structure a player's client sends |
+| Balance simulator and the balance record (section 9) | Keep the method. It needs the simulation to run without a window, many matches at a time. Carry the numbers over as a starting point, not as truth; they were tuned against bots |
+| Tests in virtual time | Keep. GUT or gdUnit4 for unit tests, run from the command line with `--headless` (check) |
+| Art and characters built in code, the screenshot studio | Do not carry over. Godot has an editor, an importer and an animation system. Keep the idea of fixed review scenes so an agent can check visual work from screenshots |
+| Deterministic trigonometry | Probably not needed. It existed because Node and Chrome disagree. With one engine build on both sides, prediction with reconciliation tolerates small differences. It matters again only if PC and console players share servers and the simulation must match exactly |
+| Keyless deployment to Cloud Run and Firebase | The method (Workload Identity Federation, no keys) carries over. The hosting choice may not; see below |
+| `howto/collaboration.md` | Keep, and add rules for Godot scenes (below) |
+
+### Decisions to make first, in this order
+
+1. **How player movement is predicted.** Prediction re-runs several ticks of movement inside one frame. A physics engine that only steps the whole world once per frame cannot do that directly. The usual answer is a character controller written in the simulation code that moves with shape casts against the map, and uses the physics engine only for collision queries. Decide this before any hero work; it shapes everything. Rigid bodies (debris, ragdolls) can stay unpredicted and cosmetic.
+2. **Transport and server hosting.** Godot's default transport (ENet) uses UDP. Cloud Run, used here, carries HTTP and WebSocket traffic, not UDP (check). The choices are: keep WebSocket and Cloud Run (works, but head-of-line blocking under packet loss); run dedicated servers on virtual machines or a game-server host with UDP; or use Steam's networking and relay through the GodotSteam addon. Pick one before writing netcode.
+3. **GDScript or C#.** GDScript is the default, has the most examples, and exports everywhere Godot does. C# is faster for heavy simulation and has better tooling, but check its console and web export support at the time. One language for the simulation, used by server and client alike.
+4. **First-person or third-person.** Third-person needs full character animation seen by the player, a camera that avoids walls, and a rule for the gap between where the camera looks and where the gun points. First-person needs arms and weapon models instead. The simulation does not care, as the arena-view experiment showed.
+
+### The ten libraries the owner asked about
+
+| Library | Verdict | Reason |
+|---|---|---|
+| Jolt Physics | Use, already included | Godot 4.4 and later ship Jolt as a built-in 3D physics choice in project settings (check the version in use). No separate download |
+| Material Maker | Use | A separate program for making textures. It is not part of the game, so it adds no risk. Suits stylised, procedural textures |
+| Effekseer | Maybe later | A particle-effect editor with a Godot runtime. Godot's own particles and shaders cover a great deal. Worth it only if someone wants a dedicated effects editor; it is a native plugin to carry to every platform |
+| Terrain3D | Probably not | Excellent for large outdoor landscapes. Hero shooter maps are mostly built structures: rooms, corridors, cover. Useful only if a map has open natural ground |
+| Recast Navigation | Already inside Godot | Godot's navigation-mesh baking is built on it. Navigation is only needed for bots |
+| meshoptimizer | Already inside Godot | Godot uses it on import to make levels of detail |
+| Godot Voxel | Skip | For voxel worlds and destructible terrain. Heavy. Reconsider only if destruction becomes a core mechanic |
+| ozz-animation | Skip | An animation runtime for people writing their own engine. Godot has its own |
+| TerraForge3D | Skip | A separate terrain generator. No terrain is needed, and its maintenance state is unknown (check) |
+| bgfx | Skip | A renderer for building your own engine. It replaces Godot; it does not add to it |
+
+Start with stock Godot, Jolt switched on, and Material Maker. Add anything else only when a specific need appears.
+
+### Things none of those libraries solve
+
+- **Netcode.** The hard part of a hero shooter. See the table above and sections 2, 4 and 5.
+- **Consoles.** Godot has no official console export; ports go through a third-party company (check current options and cost). Every native plugin must also be built for each console, so each one added makes a port harder. Steam on Windows and Linux is straightforward.
+- **Steam.** Needs a Steamworks account and a one-time fee per game. GodotSteam is the usual addon for lobbies, invites, achievements and Steam networking (check).
+- **Cheating.** The authoritative server stays the only source of truth. Never trust a client's word for a hit, a position or a cooldown.
+
+### Working in Godot with AI agents and three people
+
+- Scenes (`.tscn`), resources (`.tres`) and project settings are text files, so agents can read and edit them. They are also easy to break and hard to merge. One person or agent edits a given scene at a time; keep scenes small and compose them.
+- Commit `.import` settings and `.uid` files as the Godot documentation says for the version in use (check); do not commit the `.godot/` cache folder.
+- An agent cannot see the editor. Give it a command that runs the game or a review scene and saves screenshots, as `npm run shots` does here. Rendering usually needs a display, so a cloud agent may need a virtual one (check).
+- Pin one exact Godot version for everyone and for CI.
+- Keep the rule that tests wait on game state, never on time (section 5).
+
+### A first milestone for the new repository
+
+One map of grey boxes, one hero with a rifle and one ability, two players in a room over the chosen transport, with prediction, reconciliation and lag compensation working under 100 ms of simulated lag. Reaching that proves decisions 1 to 3. This proof of concept reached the same point in its first phase; `INSTRUCTIONS.md` and section 8 show the order that worked.
+
