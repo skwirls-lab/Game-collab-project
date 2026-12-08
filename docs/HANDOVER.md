@@ -2,7 +2,7 @@
 
 For an agent with no context who will build the real game in a new repository. This repository is a disposable proof of concept; read it for what it proved and take what is marked reusable.
 
-**Direction, decided 8 December 2026:** the real game will be a traditional hero shooter, most likely first-person, built in the Godot engine for Steam first and consoles perhaps later. It will not be the browser stack used here, and it will not use the arena view of section 12. Section 13 says what that means and is the place to start; sections 5 to 9 are the lessons to carry over; section 11 only applies if the browser stack is kept.
+**Direction, decided 8 December 2026:** the real game will be a traditional hero shooter, most likely first-person, built in the Godot engine for Steam first and consoles perhaps later. It will not be the browser stack used here, and it will not use the arena view of section 12. Section 13 says what that means and is the place to start; section 14 outlines how character models are expected to be made; sections 5 to 9 are the lessons to carry over; section 11 only applies if the browser stack is kept.
 
 Read in this order: this file, `PRD.md` (what was asked for), `ARCHITECTURE.md` (where things are), `howto/collaboration.md` (how three people and their agents share one repository), then `INSTRUCTIONS.md` (the build procedure, with the corrections in section 8 below).
 
@@ -296,4 +296,64 @@ Start with stock Godot, Jolt switched on, and Material Maker. Add anything else 
 ### A first milestone for the new repository
 
 One map of grey boxes, one hero with a rifle and one ability, two players in a room over the chosen transport, with prediction, reconciliation and lag compensation working under 100 ms of simulated lag. Reaching that proves decisions 1 to 3. This proof of concept reached the same point in its first phase; `INSTRUCTIONS.md` and section 8 show the order that worked.
+
+## 14. Making 3D character models: the intended workflow
+
+This proof of concept has no model pipeline: its characters are built in code (`packages/client/src/characters/`). The real game needs one. This section is the owner's plan with the gaps filled in. None of it was run here. Facts about tools were looked up on 8 December 2026 and are marked "check" where sources disagreed or were thin. Treat the whole section as a first draft to correct after the first character has been through it.
+
+### The owner's plan
+
+Generate concept images of each hero (front, side and back), turn them into a 3D model with a free image-to-3D model run on the owner's own computer (TRELLIS.2 was named), and repeat until the model is liked. Then rig and animate it. The aim is a workflow that can be repeated for every hero and every revision.
+
+### The steps
+
+| Step | What happens | Tool | Comes out |
+|---|---|---|---|
+| 1. Brief | One paragraph per hero: role, silhouette, three colours, one prop. The six heroes here already have this in `OWNER_INPUTS.md` and the hero data | A text file | `brief.md` |
+| 2. Concept | Image generation until the family likes one design | Any image generator | One approved concept image |
+| 3. Turnaround | The same character from the front, side and back, standing in a T-pose or A-pose (arms away from the body, legs apart, fingers spread), neutral face, plain background, flat even lighting, no props in hand | Image generator, using the concept as reference | `front.png`, `side.png`, `back.png` |
+| 4. Image to 3D | Generate a mesh with textures. Make several and pick one | TRELLIS.2, or another model (see below) | A raw `.glb` |
+| 5. Clean-up | Fix scale (metres, feet on the ground, facing the right way), remove loose pieces, reduce the triangle count, check the texture | Blender | A clean `.glb` |
+| 6. Rig | Give the mesh a skeleton and bind the mesh to it | See "Rigging" | A rigged `.glb` |
+| 7. Animate | Idle, run, jump, fire, ability, ultimate, hit, knocked out | A shared animation set, retargeted | Animations |
+| 8. Import | Bring it into Godot and map its bones to Godot's standard humanoid skeleton | Godot's import settings | A character scene |
+| 9. Review | Fixed screenshots: front, side, back, in a pose, in the game's lighting, next to the other heroes | A review scene, as `npm run shots` does here | Pass, or back to an earlier step |
+
+### What each step has to get right
+
+- **The pose in step 3 decides whether step 6 works.** Automatic rigging fails on arms held against the body, hands in pockets, long coats and capes fused to legs, and weapons in hand. Generate the character bare-handed in a T-pose or A-pose. Model weapons, capes and other props as separate objects and attach them to a bone later.
+- **TRELLIS.2 takes one image, not three.** Every source found describes it as single-image-to-3D. So the front view (or a three-quarter view) drives the model, and the side and back views are used to judge the result, not to make it. The first TRELLIS had an experimental several-image mode, and other open models (Hunyuan3D has a multi-view variant) accept front, side and back together (check). If backs keep coming out wrong, try one of those.
+- **Hardware.** TRELLIS.2 is a 4-billion-parameter model. One source says it needs 24 GB of graphics memory on Linux; another says a community ComfyUI version runs in 8 GB (check on the owner's machine).
+- **Licence.** The TRELLIS.2 model and code are MIT-licensed, but it depends on NVIDIA libraries (nvdiffrast and nvdiffrec) whose own licence is reported as research and evaluation only. Read those licences before selling a game that uses its output (check). The same goes for any image generator and any other model used: record the tool, version and licence for every asset.
+- **Generated meshes are not game-ready.** Expect hundreds of thousands of triangles in one fused lump, messy texture layout, lighting baked into the colours, and poor hands and faces. Step 5 exists for this. A stylised look with simple shapes and flat colours hides these faults far better than a realistic one; the comic look of this proof of concept would suit.
+- **Budgets.** Set them before the first model and test them in the review step. A starting point: about 15,000 to 30,000 triangles per hero, one 2K texture set, one material, under 80 bones. This proof of concept kept a whole frame under 250,000 triangles and 300 draw calls (section 4).
+- **One skeleton for every hero.** If all heroes map to Godot's standard humanoid skeleton (`SkeletonProfileHumanoid`, through a `BoneMap` in the import settings), one animation set drives all of them. Godot's documentation covers this under "Retargeting 3D Skeletons". It expects a T-pose facing +Z; A-pose models need the pose-fixing option switched on. Bone names in plain English help the automatic mapping.
+- **First-person needs a second model.** The player sees arms and a weapon, not their own body. Those are a separate, more detailed model per hero with their own animations. Everyone else sees the full body. Third-person needs only the full body, but its animations are seen up close all the time.
+
+### Rigging
+
+Not yet chosen. The options found, easiest first:
+
+| Option | What it is | Note |
+|---|---|---|
+| Mixamo | Adobe's free web service: upload a humanoid mesh, mark a few joints, get a rig and a large library of animations | Needs an Adobe account and an upload. Humanoids only. The usual first choice for a project this size. Check its licence terms and that it is still offered |
+| An image-to-3D service's own rigging | Some hosted services rig what they generate | Not local, usually paid |
+| UniRig | An open-source model that predicts a skeleton and binding for any mesh, run locally (8 GB of graphics memory) | Released in stages during 2025. Check that the binding (skinning) part is published and works |
+| Blender Rigify | Blender's built-in rig builder | Reliable and local, but someone must place the bones and fix the binding by hand |
+
+Whichever is used, test it early with one character: bend the elbows, knees and shoulders in the review scene and look for stretched or torn mesh. Fixing the binding by hand in Blender ("weight painting") is the usual remedy and is the step most likely to need a person.
+
+Animations can come from Mixamo's library, from free CC0 animation packs, or be made in Blender. Hero-specific moves (an ability, an ultimate) will probably need making by hand.
+
+### Making it repeatable
+
+- One folder per hero under `assets/characters/<hero-id>/`: the brief, the approved concept and turnaround, the prompts used, the tool versions and seeds, the raw mesh, the clean mesh and the rigged mesh. A change of mind then restarts from the right step, not from nothing.
+- Script steps 5 and 8. Blender runs without a window (`blender --background --python script.py`), so an agent can write and run the clean-up: scale, orient, reduce, export. An agent can also write Godot's import settings, which are text.
+- Steps 2 to 4 run on the owner's computer, not in a cloud agent session. An agent can write the prompts and the checklist, and judge the screenshots.
+- The owner expects that agent skills for rigging exist. None was found or tested here. Look for one, and for a Blender connection for agents, before building anything by hand; if neither exists, a scripted Blender step that an agent drives is the fallback.
+- Write the workflow up as `howto/add-a-character.md` in the new repository once one hero has been through every step, with what went wrong.
+
+### First test
+
+Take one hero (Skirmisher is the simplest shape) from brief to running around a grey-box map in Godot with an idle and a run animation. Time each step and note where a person had to step in. That one pass will show whether TRELLIS.2 on the owner's hardware, and the chosen rigging route, are good enough, before five more heroes depend on them.
 
